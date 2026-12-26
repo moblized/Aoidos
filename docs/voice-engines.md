@@ -31,7 +31,9 @@ from 1 January 2027.
   "elevenlabs.io" in the title if you publish it.
 - **Gemini's** audio tokens are 25 per second of speech. Google uses text sent
   through the free tier to improve its products, and the free tier limits
-  requests per day. The limit was not measured.
+  requests per day. A paid account on Google's Tier 1 was stopped at 100 Flash
+  requests a day, about 300,000 characters at the size this tool sends.
+  Flash-Lite is counted separately.
 - OpenAI marks its `tts-1` and `gpt-4o-mini-tts` models as deprecated, so they
   are left out.
 

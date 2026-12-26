@@ -228,6 +228,7 @@ def test_gemini_keeps_instructions_out_of_the_text(google):
 @pytest.mark.parametrize("voice, sent, style", [
     ("storyteller-12", "en-us-storyteller-12", voices.Gemini.STORYTELLER),
     ("Storyteller-9", "en-us-storyteller-9", voices.Gemini.STORYTELLER),
+    ("historian", "en-us-podcaster-5", voices.Gemini.HISTORIAN),
     ("Charon", "Charon", voices.Gemini.STYLE),
 ])
 def test_gemini_voices_have_their_own_style(google, voice, sent, style):

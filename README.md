@@ -79,7 +79,8 @@ later, and `--overwrite` replaces them. The first run downloads the models: abou
   two more times, which Google charges for, and a warning shows if it stays
   flawed.
 - The default voice is `storyteller-12`, a deep, older American storyteller.
-  `--voice storyteller-9` is similar and a little slower. Any other of
+  `--voice storyteller-9` is similar and a little slower.
+  `--voice historian` is an intense, dramatic history podcaster. Any other of
   [Gemini's voices][gemini-voices], such as `Charon`, works too.
 - Phonon's default is `Old Mortlake`, an old, low, slow British storyteller.
   `--fallback-voice Preston` picks a younger American one when Phonon takes over.

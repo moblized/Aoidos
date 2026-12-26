@@ -135,11 +135,17 @@ class Gemini:
         "An older American storyteller reading an audiobook: deep, weathered voice, "
         "unhurried and quietly dramatic, with clear articulation"
     )
+    HISTORIAN = (
+        "A passionate history storyteller on a long-form podcast: intense, conversational "
+        "and dramatic, building tension, punching key words, with sudden pauses and clear "
+        "articulation"
+    )
     # Voices with their own name or style here: name to use, Google's name, style.
     # Any other voice is sent to Google as it is, with STYLE.
     CAST = {
         "storyteller-12": ("en-us-storyteller-12", STORYTELLER),
         "storyteller-9": ("en-us-storyteller-9", STORYTELLER),
+        "historian": ("en-us-podcaster-5", HISTORIAN),
     }
     URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
     WAITS = (5, 20, 60)  # seconds before each new try when the service is busy
