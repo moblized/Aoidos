@@ -24,12 +24,19 @@ SKIPPED_KINDS = set(
     "copyright-page".split()
 )
 SKIPPED_CLASS = re.compile(
-    r"(page-?_?(num(ber)?|no|break)s?|pb|foot-?notes?|end-?notes?|note-?ref|"
+    r"(page-?_?(num(ber)?|no|break)s?|pb|line-?_?(num(ber)?|no)s?|foot-?notes?|end-?notes?|note-?ref|"
     r"footnote-?ref|fnanchor|(fig|img|image)?-?caption|pg-?header|pg-?footer|pg-boilerplate)", re.I
 )
 PAGE_ID = re.compile(r"(page|pg|p)[-_]?[\divxlc]+", re.I)
 PAGE_TEXT = re.compile(r"[\[({]?\s*(page|pg?\.?)?\s*[\divxlc]+\s*[\])}]?", re.I)
 NOTE_TEXT = re.compile(r"[\[(]\s*(\d{1,3}|[a-z])\s*[\])]|\d{1,3}|[*†‡§]+", re.I)
+# Class names that books use for things HTML has no element for.
+VERSE_LINE = re.compile(r".*verse.*|(poem|poetry)?[-_]?line[-_]?(indent)?\d*", re.I)
+STANZA = re.compile(r"stanza|line-?group|lg", re.I)
+STANZA_START = re.compile(r".*(indent|first|start)", re.I)
+SCENE_BREAK = re.compile(r"(space|scene|section|thought|text)[-_]?break", re.I)
+SECTION_TITLE = re.compile(r"(.*([-_]|[a-z](?=H)))?(sub|sect?|cen)?[Hh]ead(ing)?(Left|Right|[A-Z0-9])?")
+SECTION_TITLE_WORDS = 15
 ORNAMENT = re.compile(r"[\s*•·⁂❦❧~#✻✽–—_-]+")
 
 
@@ -99,6 +106,8 @@ class Block:
     level: int = 0  # 1 to 6 for a heading
     scene_break: bool = False
     link: bool = False  # the whole block is a link inside the book
+    stanza: int = 0  # verse lines with the same number belong together
+    section_title: bool = False  # a title inside the chapter, not marked as a heading
     anchors: set[str] = field(default_factory=set)
 
     @property
@@ -143,6 +152,30 @@ class _Extractor:
         self.parts: list[str] = []
         self.linked = 0
         self.anchors: set[str] = set()
+        self.stanza = 0
+        self.stanza_parent: Node | None = None
+
+    def mark(self, node: Node, parent: Node | None, start: int) -> None:
+        """Note what the class names say about a paragraph's blocks."""
+        classes = node.attrs.get("class", "").split()
+        added = [block for block in self.blocks[start:] if block.text]
+        if not added:
+            if any(SCENE_BREAK.fullmatch(name) for name in classes):
+                self.scene_break()
+            return
+        in_stanza = parent is not None and any(
+            STANZA.fullmatch(name) for name in parent.attrs.get("class", "").split()
+        )
+        if in_stanza or any(VERSE_LINE.fullmatch(name) for name in classes):
+            begins = any(STANZA_START.fullmatch(name) for name in classes)
+            if begins or parent is not self.stanza_parent:
+                self.stanza += 1
+            self.stanza_parent = parent
+            for block in added:
+                block.stanza = self.stanza
+        elif any(SECTION_TITLE.fullmatch(name) for name in classes):
+            words = sum(len(block.text.split()) for block in added)
+            added[0].section_title = words <= SECTION_TITLE_WORDS
 
     def flush(self, level: int = 0) -> None:
         raw = "".join(self.parts)
@@ -164,9 +197,10 @@ class _Extractor:
         self.blocks.append(Block("", scene_break=True, anchors=self.anchors))
         self.anchors = set()
 
-    def visit(self, node: Node, level=0, link=False, sup=False, pre=False) -> None:
+    def visit(self, node: Node, level=0, link=False, sup=False, pre=False, parent=None) -> None:
         if node.tag in BLOCKS and not (level and node.tag not in HEADINGS):
             self.flush(level)
+        start = len(self.blocks)
         for name in ("id", "name"):
             if node.attrs.get(name):
                 self.anchors.add(node.attrs[name])
@@ -192,7 +226,7 @@ class _Extractor:
         link = link or (node.tag == "a" and bool(href) and "://" not in href)
         for child in node.children:
             if isinstance(child, Node):
-                self.visit(child, level, link, sup or node.tag == "sup", pre)
+                self.visit(child, level, link, sup or node.tag == "sup", pre, node)
                 continue
             self.parts.append(child if pre else re.sub(r"\s+", " ", child))
             if link:
@@ -201,6 +235,33 @@ class _Extractor:
             self.parts.append(" ")
         if node.tag in BLOCKS and (node.tag in HEADINGS or not level):
             self.flush(level)
+        if node.tag == "p" or node.tag == "div" and not any(
+            child.tag in BLOCKS for child in node.children if isinstance(child, Node)
+        ):
+            self.mark(node, parent, start)
+
+
+def _drop_line_numbers(blocks: list[Block]) -> None:
+    """Blank the numbers printed beside every fifth or tenth line of a poem."""
+    written = [block for block in blocks if block.text]
+    numbers = [
+        (index, int(block.text))
+        for index, block in enumerate(written)
+        if not block.level and re.fullmatch(r"[0-9]{1,5}", block.text)
+    ]
+    numbers = [(index, value) for index, value in numbers if value % 5 == 0]
+    runs: list[list[int]] = []  # numbers that rise in small steps
+    last = None
+    for index, value in numbers:
+        if last is None or not 0 < value - last <= 20:
+            runs.append([])
+        runs[-1].append(index)
+        last = value
+    for run in runs:
+        for index in run:
+            beside = written[max(index - 1, 0) : index] + written[index + 1 : index + 2]
+            if len(run) >= 3 or all(block.stanza for block in beside):
+                written[index].text = ""
 
 
 def extract_blocks(page: Node) -> list[Block]:
@@ -209,4 +270,5 @@ def extract_blocks(page: Node) -> list[Block]:
     extractor.flush()
     if extractor.anchors:
         extractor.blocks.append(Block("", anchors=extractor.anchors))
+    _drop_line_numbers(extractor.blocks)
     return extractor.blocks

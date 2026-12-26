@@ -21,7 +21,10 @@ PART = re.compile(
 BOILERPLATE = re.compile(
     r"(table of )?contents( page)?|cover( (page|image))?|(half[- ]?)?title([- ]page)?"
     r"|copyright( (page|notice|information))?|(list of )?(illustrations|figures|tables|maps)"
-    r"|(pronouncing |general )?index|glossary|(foot|end)?notes|landmarks|colophon|transcriber.?s notes?"
+    r"|(pronouncing |general )?index|glossary.*|(foot|end)?notes"
+    r"|(persons|characters|names)"
+    r"(,? (and )?(people|places|personifications|gods))+( in .*)?"
+    r"|landmarks|colophon|transcriber.?s notes?"
     r"|(the )?(full )?project gutenberg.*|also by.*|(other )?books by.*|newsletter.*",
     re.I,
 )
@@ -234,6 +237,43 @@ def _split_long(sections: list[_Section], blocks: list[Block], end: int) -> list
     return result
 
 
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.casefold())
+
+
+def _use_title_list(blocks: list[Block]) -> list[Block]:
+    """Remove a list of section titles that opens a chapter, and use it.
+
+    The titles come later in the same order, each as a line of its own. That
+    also finds titles that the book formats like any other line.
+    """
+    for index, block in enumerate(blocks[:6]):
+        listed = _words(block.text)
+        if block.level or block.section_title or block.stanza or len(listed) < 6:
+            continue
+        found: list[int] = []
+        position = matched = 0
+        for later in range(index + 1, len(blocks)):
+            title = _words(blocks[later].text)
+            if not title or len(title) > len(listed) - position:
+                continue
+            # Skip ahead only for a longer title, in case one is spelled differently.
+            last = len(listed) - len(title) if len(title) > 1 else position
+            for start in range(position, last + 1):
+                if listed[start : start + len(title)] == title:
+                    found.append(later)
+                    position = start + len(title)
+                    matched += len(title)
+                    break
+        if len(found) >= 3 and matched >= 0.6 * len(listed):
+            titled = [
+                replace(b, section_title=not b.level, stanza=0) if i in found else b
+                for i, b in enumerate(blocks)
+            ]
+            return titled[:index] + titled[index + 1 :]
+    return blocks
+
+
 def _drop_bracket_notes(blocks: list[Block]) -> list[Block]:
     """Remove "[Footnote: ...]", which can run over several paragraphs."""
     kept: list[Block] = []
@@ -334,12 +374,20 @@ def _split_title(title: str, blocks: list[Block]) -> tuple[str, list[Block]]:
 def _render(blocks: list[Block]) -> str:
     text = ""
     gap = ""
+    previous = Block("")
     for block in blocks:
         if block.scene_break:
             gap = "\n\n\n"
         elif block.text:
+            if block.section_title:
+                gap = "\n\n\n"
+            elif gap == "\n\n" and block.stanza and block.stanza == previous.stanza:
+                # A block of several lines is a whole stanza by itself.
+                if "\n" not in previous.text + block.text:
+                    gap = "\n"
             text += (gap if text else "") + block.text
             gap = "\n\n"
+            previous = block
     return text
 
 
@@ -383,7 +431,7 @@ def split_book(epub: Epub) -> Book:
     for index, section in enumerate(sections):
         stop = sections[index + 1].start if index + 1 < len(sections) else len(blocks)
         body = _drop_link_lists(blocks[max(section.start, begin) : min(stop, end)])
-        body = _drop_symbol_notes(_drop_bracket_notes(body))
+        body = _use_title_list(_drop_symbol_notes(_drop_bracket_notes(body)))
         words = len(_render(body).split())
         if not words:
             continue
