@@ -277,6 +277,92 @@ def test_scene_breaks_are_two_blank_lines(tmp_path):
     assert book.chapters[0].text == "One.\n\n\nTwo."
 
 
+def one_chapter(tmp_path, body):
+    path = make_epub(tmp_path / "x.epub", {"a.xhtml": body}, [("Chapter 1", "a.xhtml", [])])
+    return read_book(path).chapters[0].text
+
+
+def test_verse_with_a_paragraph_for_every_line(tmp_path):
+    """Made-up lines, in the markup of a printed verse translation."""
+    lines = [
+        ("Indent", "The river woke"),
+        ("", "and sang."),
+        ("Source", "10"),
+        ("", "It ran"),
+        ("Indent1", "“Stay!” she called."),
+        ("Source", "20"),
+        ("Indent", "The hills"),
+        ("", "were still."),
+        ("Source", "30"),
+    ]
+    body = "<h2>Chapter 1</h2><p class='chapterText'>Prose.</p><p class='spaceBreak'></p><div>"
+    for kind, text in lines:
+        name = "extractSource" if kind == "Source" else f"extractVerse{kind}"
+        body += f'<p class="{name}">{text}</p>'
+    assert one_chapter(tmp_path, body + "</div><p>In 1900,</p><p>1900</p>") == (
+        "Prose.\n\n\nThe river woke\nand sang.\nIt ran\n“Stay!” she called.\n\n"
+        "The hills\nwere still.\n\nIn 1900,\n\n1900"
+    )
+
+
+def test_stanzas_with_a_paragraph_for_every_line(tmp_path):
+    body = "<h2>Chapter 1</h2><div class='poem'>"
+    body += "<div class='stanza'><p>One</p><p>two</p></div><div class='stanza'><p>three</p><p>four</p></div></div>"
+    assert one_chapter(tmp_path, body) == "One\ntwo\n\nthree\nfour"
+
+
+def test_whole_stanzas_stay_apart(tmp_path):
+    body = "<h2>Chapter 1</h2><p class='verse'>One<br/>two</p><p class='verse'>three<br/>four</p>"
+    assert one_chapter(tmp_path, body) == "One\ntwo\n\nthree\nfour"
+
+
+def test_an_opening_list_of_titles_is_used_to_find_them(tmp_path):
+    """The second title is formatted like a line of verse, as in the real book."""
+    body = (
+        "<h2>Chapter 1</h2><p>The river The hill and the moon A long sleep</p><div>"
+        "<p class='extractHead'>The river</p><p class='extractVerse'>It ran.</p>"
+        "<p class='extractVerse'>The hill and the moon</p><p class='extractVerse'>They rose.</p>"
+        "<p class='extractHead'>A long sleep</p><p class='extractVerse'>All slept.</p></div>"
+    )
+    assert one_chapter(tmp_path, body) == (
+        "The river\n\nIt ran.\n\n\nThe hill and the moon\n\nThey rose.\n\n\nA long sleep\n\nAll slept."
+    )
+
+
+def test_endnotes_that_link_back_to_the_text_are_left_out(tmp_path):
+    body = (
+        "<h2>Chapter 1</h2><p><sup><a href='#n1' id='m1'>1</a></sup> Opening.</p>"
+        "<p>The end.<sup><a href='#n2' id='m2'>2</a></sup></p><h3>Notes</h3>"
+        "<p class='x'><sup><a href='#m1' id='n1'>1</a></sup> A source.</p>"
+        "<p class='x'><sup><a href='#m2' id='n2'>2</a></sup> Another.</p>"
+    )
+    assert one_chapter(tmp_path, body) == "Opening.\n\nThe end."
+
+
+def test_captions_are_left_out_but_large_first_letters_are_kept(tmp_path):
+    body = (
+        "<h2>Chapter 1</h2><p><span class='cap'>T</span>hey rode.</p>"
+        "<p class='figcap'>Figure 1. A horse.</p><p class='figcaps'>Map 1.</p><p class='tabcap'>Table 1.</p>"
+    )
+    assert one_chapter(tmp_path, body) == "They rode."
+
+
+def test_a_title_that_differs_slightly_from_the_contents_is_not_repeated(tmp_path):
+    pages = {"a.xhtml": "<h1>2</h1><h1>The Voyage of the Heron and the Founding of a Harbour</h1><p>They sailed.</p>"}
+    toc = [("2 The Voyage of the Heron and Founding of a Harbour", "a.xhtml", [])]
+    book = read_book(make_epub(tmp_path / "x.epub", pages, toc))
+    assert summary(book) == [("2 The Voyage of the Heron and Founding of a Harbour", "They sailed.")]
+
+
+def test_reference_sections_are_left_out(tmp_path):
+    names = ["Chapter 1", "Appendix I", "List of Boxes", "List of Abbreviations", "Select Bibliography"]
+    pages = {f"{i}.xhtml": f"<h2>{name}</h2><p>Text.</p>" for i, name in enumerate(names)}
+    toc = [(name, f"{i}.xhtml", []) for i, name in enumerate(names)]
+    book = read_book(make_epub(tmp_path / "x.epub", pages, toc))
+    assert [c.title for c in book.chapters] == ["Chapter 1"]
+    assert [s.title for s in book.skipped] == names[1:]
+
+
 def test_copy_protection_is_explained(tmp_path):
     def encryption(algorithm):
         return {
