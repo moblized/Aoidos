@@ -125,6 +125,31 @@ def test_mixed_formats_keep_every_marker_in_place(tmp_path):
     assert (audio["codec_name"], audio["sample_rate"], audio["channels"]) == ("aac", "44100", 2)
 
 
+def test_pause_goes_between_chapters_only(tmp_path):
+    rate = 24000
+    write_tone(tmp_path / "001.wav", 400, 1.0, rate)
+    write_tone(tmp_path / "002.wav", 800, 1.0, rate)
+    write_book(tmp_path, [("One", "001"), ("Two", "002")])
+    output = tmp_path / "book.m4b"
+
+    join_book(load_book(tmp_path), output, pause=1.5)
+
+    info = probe(output)
+    starts = [float(c["start_time"]) for c in info["chapters"]]
+    assert starts == pytest.approx([0, 2.5], abs=0.002)
+    assert float(info["format"]["duration"]) == pytest.approx(3.5, abs=0.05)
+    audio = decode(output, rate)
+    assert max(map(abs, audio[round(1.1 * rate):round(2.4 * rate)])) < 100
+    assert strength(audio[round(2.51 * rate):round(2.53 * rate)], 800, rate) > 8000
+
+
+@pytest.mark.parametrize("pause", [-1, 61, float("nan")])
+def test_pause_must_be_sensible(tmp_path, pause):
+    book = Book("T", "A", [Chapter("One", tmp_path / "001.wav")])
+    with pytest.raises(JoinError, match="pause"):
+        join_book(book, tmp_path / "book.m4b", pause=pause)
+
+
 def test_chapters_follow_book_order_not_file_names(tmp_path):
     write_tone(tmp_path / "a.wav", 440, 0.5)
     write_tone(tmp_path / "b.wav", 440, 0.3)

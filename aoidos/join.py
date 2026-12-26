@@ -24,6 +24,7 @@ from pathlib import Path
 
 AUDIO_SUFFIXES = (".wav", ".flac", ".mp3", ".m4a", ".ogg", ".opus")
 AAC_SAMPLE_RATES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000)
+MAX_PAUSE = 60  # seconds
 BYTES_PER_SAMPLE = 2  # audio passes between the ffmpeg processes as s16le
 
 
@@ -89,11 +90,18 @@ def join_book(
     *,
     cover: Path | None = None,
     bitrate: str | None = None,
+    pause: float = 0,
     overwrite: bool = False,
 ) -> list[Marker]:
-    """Write ``book`` to ``output`` as an M4B and return the chapter markers."""
+    """Write ``book`` to ``output`` as an M4B and return the chapter markers.
+
+    ``pause`` is the silence in seconds between chapters. It belongs to the end
+    of the earlier chapter, so skipping to a chapter starts right on its audio.
+    """
     if not book.chapters:
         raise JoinError("the book has no chapters")
+    if not 0 <= pause <= MAX_PAUSE:
+        raise JoinError(f"the pause must be between 0 and {MAX_PAUSE} seconds")
     if output.suffix.lower() != ".m4b":
         raise JoinError(f"the output name must end in .m4b: {output}")
     if output.exists() and not overwrite:
@@ -111,7 +119,7 @@ def join_book(
         audio = Path(tmp, "audio.m4a")
         metadata = Path(tmp, "metadata.txt")
         finished = Path(tmp, "book.m4b")
-        markers = _encode(book.chapters, audio, rate, channels, bitrate)
+        markers = _encode(book.chapters, audio, rate, channels, bitrate, pause)
         metadata.write_text(_ffmetadata(book, markers, rate), encoding="utf-8")
         _mux(audio, metadata, cover, finished)
         os.replace(finished, output)
@@ -148,7 +156,12 @@ def _probe(audio: Path) -> tuple[int, int]:
 
 
 def _encode(
-    chapters: list[Chapter], target: Path, rate: int, channels: int, bitrate: str
+    chapters: list[Chapter],
+    target: Path,
+    rate: int,
+    channels: int,
+    bitrate: str,
+    pause: float,
 ) -> list[Marker]:
     """Decode the chapters one after another into a single AAC encoder.
 
@@ -158,6 +171,7 @@ def _encode(
     """
     pcm = ["-f", "s16le", "-ar", str(rate), "-ac", str(channels)]
     frame_size = BYTES_PER_SAMPLE * channels
+    silence = round(pause * rate)
     markers = []
     position = 0
     with tempfile.TemporaryFile() as log:
@@ -172,6 +186,9 @@ def _encode(
                 end = position + size // frame_size
                 if end == position:
                     raise JoinError(f"{chapter.audio} has no audio")
+                if len(markers) < len(chapters) - 1:
+                    encoder.stdin.write(bytes(silence * frame_size))
+                    end += silence
                 markers.append(Marker(chapter.title, position, end))
                 position = end
             encoder.stdin.close()
@@ -282,12 +299,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--audio-dir", type=Path, help="folder with the audio (default: book_dir)")
     parser.add_argument("--cover", type=Path, help="JPEG or PNG cover image")
     parser.add_argument("--bitrate", help="AAC bitrate (default: 64k mono, 128k stereo)")
+    parser.add_argument("--pause", type=float, default=0, metavar="SECONDS",
+                        help="silence between chapters (default: none)")
     parser.add_argument("--overwrite", action="store_true", help="replace an existing output file")
     args = parser.parse_args(argv)
     try:
         book = load_book(args.book_dir, args.audio_dir)
         markers = join_book(
-            book, args.output, cover=args.cover, bitrate=args.bitrate, overwrite=args.overwrite
+            book, args.output, cover=args.cover, bitrate=args.bitrate, pause=args.pause,
+            overwrite=args.overwrite,
         )
     except JoinError as error:
         print(f"error: {error}", file=sys.stderr)
