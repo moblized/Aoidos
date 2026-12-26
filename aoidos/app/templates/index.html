@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Aoidos</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23751f2e'/%3E%3Cpath d='M8 12v8M13 8v16M18 11v10M23 14v4' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#fff,#171314);--ink:light-dark(#231a1b,#f3ebea);--soft:light-dark(#6a5a5c,#b9a9aa);
+  --line:light-dark(#e2d8d8,#3a3031);--cloth:light-dark(#751f2e,#4d1420);--field:light-dark(#fff,#221c1d);
+  --accent:light-dark(#751f2e,#f0a3ad);--bad:light-dark(#a3260f,#ffab96)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header,main{padding-inline:max(5vw,16px)}
+header>*,main>*{max-width:860px;margin-inline:auto}
+header{background:var(--cloth);color:#fff;padding-block:20px 36px}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}
+h1{font:600 30px/1.1 Georgia,serif;margin:0}
+h2{font:600 22px/1.2 Georgia,serif;margin:36px 0 12px}
+button,.button,input,select,textarea{font:inherit;color:inherit;min-height:44px;border-radius:6px;border:1px solid var(--line);background:var(--field);padding:8px 14px}
+input,select,textarea{width:100%}
+button,.button{cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+button:disabled{opacity:.55;cursor:default}
+.main{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:600}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+header :focus-visible,.drop:focus-within{outline:3px solid #fff;outline-offset:2px}
+header button,header select{background:#fff1;border-color:#fff6;color:#fff}
+header option,header optgroup{color:#231a1b;background:#fff}
+header .main{background:#fff;border-color:#fff;color:#751f2e}
+.drop{position:relative;border:2px dashed #fff8;border-radius:10px;padding:30px 20px;text-align:center;font-size:18px;overflow-wrap:anywhere}
+.drop.over{background:#fff2}
+.drop input{position:absolute;inset:0;height:100%;opacity:0;cursor:pointer}
+.pick{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:end;margin-top:16px}
+label{display:block;font-size:14px}
+label>input,label>select,label>textarea{margin-top:4px;font-size:16px}
+.about{font-size:14px;margin:8px 0 0;min-height:1.5em;opacity:.9}
+audio{width:100%;margin-top:10px}
+.note{margin:12px 0 0;font-weight:600}
+main{padding-block:0 60px}
+.book{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:16px;padding:16px 0;border-top:1px solid var(--line);align-items:center}
+.cover{width:64px;height:92px;border-radius:3px;background:var(--cloth) center/cover;box-shadow:0 1px 4px #0004}
+.book h3{margin:0;font-size:17px;line-height:1.3}
+.book p{margin:2px 0 0;font-size:14px;color:var(--soft);overflow-wrap:anywhere}
+main form .error,.book .problem{color:var(--bad)}
+.bar{height:6px;border-radius:3px;background:var(--line);margin-top:10px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.does{display:flex;flex-wrap:wrap;gap:8px;justify-content:end}
+.does button,.does a{font-size:14px;padding:6px 12px}
+.none{color:var(--soft);border-top:1px solid var(--line);padding-top:16px}
+main form{display:grid;gap:14px;border-top:1px solid var(--line);padding-top:16px}
+main form p{margin:0;color:var(--soft);font-size:15px}
+main form .good{color:var(--ink);font-weight:600}
+summary{cursor:pointer;padding-block:10px}
+details label{margin-bottom:14px}
+textarea{min-height:84px;font-family:ui-monospace,monospace;font-size:14px!important}
+main form button{justify-self:start}
+@media(max-width:600px){.pick{grid-template-columns:1fr 1fr}.pick label{grid-column:1/-1}
+  .book{grid-template-columns:52px minmax(0,1fr)}.cover{width:52px;height:75px}.does{grid-column:1/-1;justify-content:start}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>Aoidos</h1><button id="show-settings" aria-expanded="false" aria-controls="settings">Settings</button></div>
+  <form id="add">
+    <div class="drop" id="drop"><span id="chosen">Drop an EPUB here, or tap to choose one</span>
+      <input type="file" id="epub" accept=".epub,application/epub+zip" aria-label="EPUB file"></div>
+    <div class="pick">
+      <label for="voice">Narrator<select id="voice"></select></label>
+      <button type="button" id="hear">Hear it</button>
+      <button class="main" id="make">Make audiobook</button>
+    </div>
+    <p class="about" id="about"></p>
+    <audio id="sample" controls hidden></audio>
+    <p class="note" id="note" role="status"></p>
+  </form>
+</header>
+<main>
+  <section id="settings" hidden>
+    <h2>Audiobookshelf</h2>
+    <form id="shelf">
+      <p>Finished books are added to this server. In Audiobookshelf, an admin makes the key under Settings, Users, API Keys. Its user needs the upload permission.</p>
+      <label>Address<input name="address" id="shelf-address" placeholder="http://192.168.1.10:30067" autocomplete="off"></label>
+      <label>API key<input name="key" id="shelf-key" type="password" autocomplete="off"></label>
+      <label id="folder-label" hidden>Library folder<select name="folder" id="shelf-folder"></select></label>
+      <p role="status"></p>
+      <button class="main">Connect</button>
+    </form>
+    <h2>Voice server</h2>
+    <form id="voice-server">
+      <p>Optional. A computer with a graphics card can read with a more realistic voice. It has to be on while a book is being read; if it goes away, the book waits for it. Leave the address empty to use only the voices built in here.</p>
+      <label>Address<input name="address" id="server-address" placeholder="http://192.168.1.20:8080" autocomplete="off"></label>
+      <label>Model<input name="model" id="server-model" autocomplete="off"></label>
+      <details><summary>Advanced</summary>
+        <label>API key, if it needs one<input name="key" id="server-key" type="password" autocomplete="off"></label>
+        <label>Most characters per request<input name="max_chars" id="server-max" type="number" min="100" max="5000" placeholder="600"></label>
+        <label>Extra request fields, as JSON<textarea name="extra" id="server-extra" placeholder='{"options": {"instruct": "An unhurried storyteller"}}'></textarea></label>
+      </details>
+      <p role="status"></p>
+      <button class="main">Connect</button>
+    </form>
+  </section>
+  <section><h2>Books</h2><div id="books"></div></section>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const make = (tag, props = {}, ...children) => {
+  const element = Object.assign(document.createElement(tag), props);
+  element.append(...children);
+  return element;
+};
+async function call(method, path, body) {
+  const options = {method, headers: {'X-Aoidos': '1'}};
+  if (body instanceof FormData) options.body = body;
+  else if (body) { options.body = JSON.stringify(body); options.headers['Content-Type'] = 'application/json'; }
+  let reply;
+  try { reply = await fetch(path, options); }
+  catch { throw new Error("Aoidos can't be reached. Check that the app is running."); }
+  if (!reply.ok) throw new Error((await reply.json().catch(() => ({}))).error || `Error ${reply.status}`);
+  return reply.status === 204 ? null : reply;
+}
+const get = async path => (await call('GET', path)).json();
+
+let voices = [], shelfAddress = '';
+
+async function loadVoices() {
+  const before = $('voice').value || localStorage.voice;
+  voices = await get('/api/voices');
+  const group = (label, engine, from, to) => {
+    const some = voices.filter(v => v.engine === engine).slice(from, to);
+    const options = some.map(v => make('option', {value: `${v.engine}/${v.name}`, textContent: v.name}));
+    return options.length ? [make('optgroup', {label}, ...options)] : [];
+  };
+  $('voice').replaceChildren(...group('Your voice server', 'remote'),
+    ...group('Built in', 'phonon', 0, 3), ...group('More built in', 'phonon', 3));
+  if ([...$('voice').options].some(o => o.value === before)) $('voice').value = before;
+  describe();
+}
+function describe() {
+  const voice = voices.find(v => `${v.engine}/${v.name}` === $('voice').value);
+  $('about').textContent = voice?.description || '';
+}
+const narrator = () => {
+  const [engine, ...name] = $('voice').value.split('/');
+  return {engine, voice: name.join('/')};
+};
+$('voice').onchange = () => { localStorage.voice = $('voice').value; describe(); $('sample').hidden = true; };
+
+$('hear').onclick = async () => {
+  $('hear').disabled = true;
+  $('note').textContent = 'Preparing a sample. The first one downloads the voice, which can take a few minutes.';
+  try {
+    const reply = await call('GET', '/api/preview?' + new URLSearchParams(narrator()));
+    URL.revokeObjectURL($('sample').src);
+    $('sample').src = URL.createObjectURL(await reply.blob());
+    $('sample').hidden = false;
+    $('note').textContent = '';
+    $('sample').play().catch(() => {});  // some phones want a tap on the player
+  } catch (error) { $('note').textContent = error.message; }
+  $('hear').disabled = false;
+};
+
+const showChosen = () => { $('chosen').textContent = $('epub').files[0]?.name || 'Drop an EPUB here, or tap to choose one'; };
+$('epub').onchange = showChosen;
+for (const [event, over] of [['dragover', true], ['dragleave', false], ['drop', false]])
+  $('drop').addEventListener(event, () => $('drop').classList.toggle('over', over));
+
+$('add').onsubmit = async event => {
+  event.preventDefault();
+  const file = $('epub').files[0];
+  if (!file) { $('note').textContent = 'Choose an EPUB file first.'; return; }
+  const form = new FormData();
+  for (const [name, value] of Object.entries(narrator())) form.append(name, value);
+  form.append('epub', file);
+  $('make').disabled = true;
+  $('note').textContent = 'Finding the chapters…';
+  try {
+    const book = await (await call('POST', '/api/books', form)).json();
+    $('note').textContent = `Added ${book.title}, ${book.chapters} chapters.`;
+    $('epub').value = '';
+    showChosen();
+    await loadBooks();
+  } catch (error) { $('note').textContent = error.message; }
+  $('make').disabled = false;
+};
+
+const duration = seconds => seconds < 90 ? 'about a minute left'
+  : seconds < 5400 ? `about ${Math.round(seconds / 60)} minutes left`
+  : `about ${Math.round(seconds / 3600)} hours left`;
+function state(book) {
+  const percent = Math.floor(100 * book.words_read / book.words);
+  return {
+    queued: 'Waiting for its turn',
+    reading: `Reading chapter ${book.chapter || 1} of ${book.chapters}, ${percent}%` +
+      (book.seconds_left ? `, ${duration(book.seconds_left)}` : ''),
+    waiting: `Waiting for the voice server, and trying again every minute. ${book.error}`,
+    joining: 'Joining the chapters into one file',
+    sending: 'Sending to Audiobookshelf',
+    done: book.sent ? 'Added to Audiobookshelf' : 'Finished, not sent to Audiobookshelf',
+    failed: `Stopped: ${book.error}`,
+  }[book.status];
+}
+function row(book) {
+  const act = (label, method, path, question) => make('button', {textContent: label, onclick: async event => {
+    if (question && !confirm(question)) return;
+    event.target.disabled = true;
+    try { await call(method, path); } catch (error) { alert(error.message); }
+    loadBooks();
+  }});
+  const path = `/api/books/${book.id}`;
+  const does = make('div', {className: 'does'});
+  if (book.status === 'done' && !book.sent && shelfAddress) does.append(act('Send', 'POST', path + '/retry'));
+  if (book.status === 'failed' || book.status === 'waiting') does.append(act('Try again', 'POST', path + '/retry'));
+  if (book.status === 'done') does.append(make('a', {className: 'button', href: path + '/audiobook', textContent: 'Download'}));
+  does.append(act('Remove', 'DELETE', path, book.sent
+    ? `Remove ${book.title} from this list? It stays in Audiobookshelf.`
+    : `Remove ${book.title} and the audio made so far?`));
+  const text = make('div', {}, make('h3', {textContent: book.title}),
+    make('p', {textContent: [book.author, `read by ${book.voice}`].filter(Boolean).join(', ')}),
+    make('p', {textContent: state(book), className: book.status === 'failed' ? 'problem' : ''}));
+  if (['reading', 'waiting'].includes(book.status)) {
+    const fill = make('i');
+    fill.style.width = `${100 * book.words_read / book.words}%`;
+    text.append(make('div', {className: 'bar'}, fill));
+  }
+  const cover = make('div', {className: 'cover'});
+  cover.style.backgroundImage = `url("${path}/cover")`;
+  return make('article', {className: 'book'}, cover, text, does);
+}
+let shown = '';
+async function loadBooks() {
+  let books;
+  try { books = await get('/api/books'); } catch { return; }  // the next look tries again
+  const now = JSON.stringify([books, shelfAddress]);
+  if (now === shown) return;  // keep focus on the buttons while nothing changes
+  shown = now;
+  $('books').replaceChildren(...books.map(row));
+  if (!books.length) $('books').append(make('p', {className: 'none', textContent: 'No books yet. Add an EPUB above to make your first audiobook.'}));
+}
+
+function showFolders(folders, folder) {
+  $('folder-label').hidden = !folders.length;
+  $('shelf-folder').replaceChildren(...folders.map(f => make('option', {value: f.folder, textContent: `${f.name} (${f.path})`})));
+  if (folder) $('shelf-folder').value = folder;
+}
+function connect(id, path, done) {
+  const form = $(id), status = form.querySelector('[role=status]'), button = form.querySelector('button');
+  form.onsubmit = async event => {
+    event.preventDefault();
+    button.disabled = true;
+    status.className = '';
+    status.textContent = 'Connecting…';
+    try {
+      const reply = await (await call('PUT', path, Object.fromEntries(new FormData(form)))).json();
+      status.textContent = done(reply);
+      status.className = 'good';
+      await loadSettings();
+    } catch (error) { status.textContent = error.message; status.className = 'error'; }
+    button.disabled = false;
+  };
+}
+connect('shelf', '/api/settings/shelf', reply => {
+  showFolders(reply.folders, reply.folder);
+  if (!reply.folders.length) return 'Disconnected. Finished books can be downloaded here.';
+  return `Connected. Books go to ${reply.folders.find(f => f.folder === reply.folder).path}.`;
+});
+$('shelf-folder').onchange = () => $('shelf').requestSubmit();
+connect('voice-server', '/api/settings/voice-server', reply => {
+  loadVoices();
+  if (!$('server-address').value) return 'Using only the voices built in here.';
+  return reply.voices.length ? `Connected. Voices: ${reply.voices.join(', ')}.` : 'Connected. It does not list its voices.';
+});
+
+async function loadSettings() {
+  const {shelf, voice_server: server} = await get('/api/settings');
+  shelfAddress = shelf.address || '';
+  $('shelf-address').value = shelfAddress;
+  $('server-address').value = server.address || '';
+  $('server-model').value = server.address ? server.model : 'breeze';
+  $('server-max').value = server.max_chars || '';
+  $('server-extra').value = server.extra && Object.keys(server.extra).length ? JSON.stringify(server.extra, null, 2) : '';
+  for (const [id, saved] of [['shelf-key', shelf.key], ['server-key', server.key]]) {
+    $(id).value = '';
+    $(id).placeholder = saved ? 'Saved. Leave empty to keep it.' : '';
+  }
+  loadBooks();
+}
+function toggleSettings(open) {
+  $('settings').hidden = !open;
+  $('show-settings').setAttribute('aria-expanded', open);
+}
+$('show-settings').onclick = () => toggleSettings($('settings').hidden);
+
+loadSettings().then(() => toggleSettings(!shelfAddress));
+loadVoices().catch(error => { $('note').textContent = error.message; });
+setInterval(() => document.hidden || loadBooks(), 3000);
+}
+</script>
+</body>
+</html>

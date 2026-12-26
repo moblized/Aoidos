@@ -1,0 +1,22 @@
+# Paste this into TrueNAS: Apps > Discover Apps > ⋮ > Install via YAML.
+services:
+  aoidos:
+    image: ghcr.io/moblized/aoidos:latest
+    restart: unless-stopped
+    ports:
+      - "28080:8080"  # change the first number if TrueNAS already uses it
+    volumes:
+      # Books in progress, settings and voices. To keep them in a dataset of your
+      # own instead, make one with the Apps preset and write, for example,
+      # - /mnt/tank/aoidos:/data
+      - data:/data
+
+volumes:
+  data:
+
+x-portals:  # adds the Web UI button in TrueNAS
+  - name: Web UI
+    scheme: http
+    host: 0.0.0.0
+    port: 28080
+    path: /

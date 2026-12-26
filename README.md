@@ -2,6 +2,49 @@
 
 Turns eBooks into audiobooks with AI.
 
+## Run it on TrueNAS with Audiobookshelf
+
+The app is a web page where you add an EPUB, pick a narrator and follow the
+progress. The finished audiobook, with its chapters and cover, goes to your
+Audiobookshelf library. It reads with the free Phonon voices on the server's own
+processor, or on another computer with a graphics card.
+
+You need TrueNAS 24.10 or later with an ordinary 64-bit Intel or AMD processor, and
+Audiobookshelf 2.26 or later.
+
+1. In TrueNAS, open **Apps > Discover Apps**, then the **⋮** menu, then **Install
+   via YAML**. Name the app `aoidos`, paste [deploy/truenas.yaml](deploy/truenas.yaml)
+   and save.
+2. In Audiobookshelf, open **Settings > Users > API Keys** as an admin and create a
+   key. Its user needs the upload permission.
+3. Open `http://<your server>:28080`. Enter Audiobookshelf's address and the key
+   under **Settings**, and connect. Use the server's network address, such as
+   `http://192.168.1.10:30067`, because `localhost` means the app itself there.
+
+Good to know:
+
+- The app has no sign-in. Keep it on your home network and don't forward its port.
+- Books are made one at a time. A restart continues with the chapter it was reading.
+- Speech recognition checks every passage, and a flawed one is read up to two more
+  times. The first book downloads about 250 MB of models.
+- A 10-hour book takes about 1.7 GB while it is being made and 300 MB afterwards.
+  **Remove** deletes the app's copy and leaves the one in Audiobookshelf alone.
+- Audiobookshelf refuses a second book with the same title and author. Delete the
+  first one there to replace it.
+
+### Read on a computer with a graphics card
+
+Under **Settings > Voice server**, enter the address of a server that offers
+OpenAI's speech API: `POST /v1/audio/speech` with a 16-bit mono WAV reply. If it
+also lists its voices at `GET /v1/audio/voices`, they appear as narrators. **Hear
+it** plays a sample, which also shows whether the connection works. If that computer
+is switched off, the book waits and carries on when it is back.
+
+### Run it elsewhere
+
+`docker compose -f deploy/truenas.yaml up` works on any computer with Docker. Without
+Docker, install ffmpeg, then `pip install -e '.[app]'` and run `aoidos-app`.
+
 ## Split a book into chapters
 
 This step reads an EPUB and writes its chapters, in reading order, as plain
@@ -91,6 +134,8 @@ later, and `--overwrite` replaces them. The first run downloads the models: abou
 - `--engine` picks `gemini`, the cheaper `gemini-lite`, `phonon`, or `kokoro`
   after `pip install -e '.[kokoro]'`. [Phonon's voices][voices] have samples to
   listen to.
+- `--engine remote` reads with a voice server on another computer. Set
+  `AOIDOS_VOICE_URL`, `AOIDOS_VOICE_MODEL` and, if it needs one, `AOIDOS_VOICE_KEY`.
 - The pace and pauses are set to stay clear at 1.5 times speed in your audiobook
   app. The files themselves play at normal speed.
 - Phonon and Kokoro are set up for English only.

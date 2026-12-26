@@ -7,3 +7,7 @@ class VoiceError(Exception):
 
 class Unavailable(VoiceError):
     """An engine can't be used now, such as when its credits have run out."""
+
+
+class VoiceRefused(VoiceError):
+    """A voice server answered, but would not do what was asked."""
