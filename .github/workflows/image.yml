@@ -1,0 +1,29 @@
+name: Test and publish the app
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t ghcr.io/moblized/aoidos:latest .
+      - name: Test the image
+        run: >
+          docker run --rm --user root --volume "$PWD:/repo:ro" --workdir /repo
+          ghcr.io/moblized/aoidos:latest
+          sh -c "pip install --quiet 'pytest>=8' && pytest -p no:cacheprovider"
+      - name: Publish
+        if: github.event_name == 'push'
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag ghcr.io/moblized/aoidos:latest "ghcr.io/moblized/aoidos:$GITHUB_SHA"
+          docker push --all-tags ghcr.io/moblized/aoidos
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}

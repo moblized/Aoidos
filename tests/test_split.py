@@ -7,7 +7,7 @@ import zipfile
 import pytest
 
 from aoidos.chapters import read_book
-from aoidos.epub import EpubError
+from aoidos.epub import EpubError, read_cover
 from aoidos.markup import extract_blocks, parse_html
 from aoidos.split import main
 
@@ -419,3 +419,18 @@ def test_alice_from_project_gutenberg():
     assert book.chapters[0].text.startswith("Alice was beginning to get very tired")
     assert book.chapters[-1].text.endswith("the happy summer days.\n\nTHE END")
     assert "Gutenberg" not in "".join(chapter.text for chapter in book.chapters)
+
+
+@pytest.mark.parametrize("item, meta", [
+    ('<item id="c" href="c.jpg" media-type="image/jpeg" properties="cover-image"/>', ""),
+    ('<item id="c" href="c.jpg" media-type="image/jpeg"/>', '<meta name="cover" content="c"/>'),
+    ("", ""),
+])
+def test_cover(tmp_path, item, meta):
+    make_epub(tmp_path / "a.epub", {"1.xhtml": "<p>Text.</p>"}, metadata=ALICE + meta)
+    path = tmp_path / "b.epub"
+    with zipfile.ZipFile(tmp_path / "a.epub") as old, zipfile.ZipFile(path, "w") as new:
+        for name in old.namelist():
+            new.writestr(name, old.read(name).replace(b"<manifest>", b"<manifest>" + item.encode()))
+        new.writestr("OEBPS/c.jpg", b"picture")
+    assert read_cover(path) == ((b"picture", ".jpg") if item else None)

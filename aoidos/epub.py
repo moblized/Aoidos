@@ -13,6 +13,7 @@ from xml.etree import ElementTree as ET
 from .markup import Node, parse_html
 
 MAX_FILE_BYTES = 50 * 1024 * 1024
+COVER_SUFFIXES = {"image/jpeg": ".jpg", "image/png": ".png"}
 FONT_OBFUSCATION = {
     "http://www.idpf.org/2008/embedding",
     "http://ns.adobe.com/pdf/enc#RC",
@@ -191,7 +192,8 @@ def _ncx_toc(archive: _Archive, path: str) -> list[TocEntry]:
     return entries
 
 
-def _read(archive: _Archive) -> Epub:
+def _open_package(archive: _Archive) -> tuple[str, ET.Element, dict[str, ET.Element]]:
+    """Return the package file's path, its contents and its manifest by id."""
     if not archive.has("META-INF/container.xml"):
         raise EpubError("This is not an EPUB file.")
     _check_encryption(archive)
@@ -204,6 +206,11 @@ def _read(archive: _Archive) -> Epub:
     manifest: dict[str, ET.Element] = {}
     for item in _find(package, "item"):
         manifest[_attr(item, "id")] = item
+    return package_path, package, manifest
+
+
+def _read(archive: _Archive) -> Epub:
+    package_path, package, manifest = _open_package(archive)
 
     def path_of(item: ET.Element) -> str:
         return _resolve(package_path, _attr(item, "href"))[0]
@@ -236,9 +243,33 @@ def _read(archive: _Archive) -> Epub:
     return Epub(*_metadata(package), documents, toc)
 
 
+def _read_cover(archive: _Archive) -> tuple[bytes, str] | None:
+    package_path, package, manifest = _open_package(archive)
+    items = [i for i in manifest.values() if "cover-image" in _attr(i, "properties").split()]
+    # EPUB 2 names the cover's id in the metadata instead.
+    for meta in _find(package, "meta"):
+        if _attr(meta, "name") == "cover" and _attr(meta, "content") in manifest:
+            items.append(manifest[_attr(meta, "content")])
+    for item in items:
+        suffix = COVER_SUFFIXES.get(_attr(item, "media-type"))
+        path = _resolve(package_path, _attr(item, "href"))[0]
+        if suffix and archive.has(path):
+            return archive.read(path), suffix
+    return None
+
+
 def read_epub(path: str | Path) -> Epub:
+    return _with_archive(path, _read)
+
+
+def read_cover(path: str | Path) -> tuple[bytes, str] | None:
+    """Return the cover image and its file suffix, or None if there is no JPEG or PNG."""
+    return _with_archive(path, _read_cover)
+
+
+def _with_archive(path: str | Path, read):
     try:
         with zipfile.ZipFile(path) as archive:
-            return _read(_Archive(archive))
+            return read(_Archive(archive))
     except zipfile.BadZipFile as error:
         raise EpubError("This is not an EPUB file.") from error

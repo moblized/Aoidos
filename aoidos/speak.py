@@ -146,11 +146,14 @@ def speak_text(text: str, engine, voice: str, output: Path) -> float:
         with wave.open(str(partial), "wb") as file:
             file.setnchannels(1)
             file.setsampwidth(2)
-            file.setframerate(engine.sample_rate)
+            # A voice server's rate is known only from its first reply, so it is set again there.
+            file.setframerate(engine.sample_rate or 24000)
             for piece in pieces:
                 samples = engine.speak(piece.text, voice)
                 if not len(samples):
                     raise SpeakError(f"the voice engine returned no audio for: {piece.text}")
+                if not file.getnframes():
+                    file.setframerate(engine.sample_rate)
                 file.writeframes(_pcm(samples))
                 file.writeframes(bytes(2 * round(piece.pause * engine.sample_rate)))
             seconds = file.getnframes() / engine.sample_rate

@@ -14,14 +14,19 @@ dependencies = []
 gemini = ["faster-whisper==1.2.1"]
 phonon = ["ptts==0.10.2"]
 kokoro = ["kokoro-onnx==0.6.1"]
-dev = ["pytest>=8"]
+app = ["flask==3.1.3", "waitress==3.0.2", "faster-whisper==1.2.1", "ptts==0.10.2"]
+dev = ["pytest>=8", "flask==3.1.3"]
 
 [project.scripts]
 aoidos-split = "aoidos.split:main"
 aoidos-speak = "aoidos.speak:main"
+aoidos-app = "aoidos.app.server:main"
 
 [tool.setuptools]
-packages = ["aoidos"]
+packages = ["aoidos", "aoidos.app"]
+
+[tool.setuptools.package-data]
+"aoidos.app" = ["templates/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
