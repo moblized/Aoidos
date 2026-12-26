@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field, replace
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from .epub import Epub, TocEntry, read_epub
@@ -20,8 +21,10 @@ PART = re.compile(
 )
 BOILERPLATE = re.compile(
     r"(table of )?contents( page)?|cover( (page|image))?|(half[- ]?)?title([- ]page)?"
-    r"|copyright( (page|notice|information))?|(list of )?(illustrations|figures|tables|maps)"
+    r"|copyright( (page|notice|information))?|list of .*|(illustrations|figures|tables|maps|photographs)"
     r"|(pronouncing |general )?index|glossary.*|(foot|end)?notes"
+    r"|((select(ed)?|general) )?bibliography|references|works cited|(list of )?abbreviations"
+    r"|appendix\b.*|appendices"
     r"|(persons|characters|names)"
     r"(,? (and )?(people|places|personifications|gods))+( in .*)?"
     r"|landmarks|colophon|transcriber.?s notes?"
@@ -366,7 +369,14 @@ def _split_title(title: str, blocks: list[Block]) -> tuple[str, list[Block]]:
         # The contents can say too much, such as a picture's caption.
         if CHAPTER.match(heading) and _norm(title).endswith(_norm(heading)):
             return heading, blocks[count:]
-        if _norm(heading) and _norm(title).startswith(_norm(heading)):
+    # The contents and the page can differ by a word or two.
+    for count in range(1, len(leading) + 1):
+        heading = _norm("".join(leading[:count]))
+        if SequenceMatcher(None, heading, _norm(title)).ratio() > 0.9:
+            return title, blocks[count:]
+    for count in range(len(leading), 0, -1):
+        heading = _norm("".join(leading[:count]))
+        if heading and _norm(title).startswith(heading):
             return title, blocks[count:]
     return title, blocks
 
@@ -432,6 +442,8 @@ def split_book(epub: Epub) -> Book:
         stop = sections[index + 1].start if index + 1 < len(sections) else len(blocks)
         body = _drop_link_lists(blocks[max(section.start, begin) : min(stop, end)])
         body = _use_title_list(_drop_symbol_notes(_drop_bracket_notes(body)))
+        while len(body) > 1 and (not body[-1].text or _is_boilerplate(body[-1].text)):
+            body.pop()  # a title such as "Notes" whose own text is already left out
         words = len(_render(body).split())
         if not words:
             continue

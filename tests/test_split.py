@@ -329,6 +329,40 @@ def test_an_opening_list_of_titles_is_used_to_find_them(tmp_path):
     )
 
 
+def test_endnotes_that_link_back_to_the_text_are_left_out(tmp_path):
+    body = (
+        "<h2>Chapter 1</h2><p><sup><a href='#n1' id='m1'>1</a></sup> Opening.</p>"
+        "<p>The end.<sup><a href='#n2' id='m2'>2</a></sup></p><h3>Notes</h3>"
+        "<p class='x'><sup><a href='#m1' id='n1'>1</a></sup> A source.</p>"
+        "<p class='x'><sup><a href='#m2' id='n2'>2</a></sup> Another.</p>"
+    )
+    assert one_chapter(tmp_path, body) == "Opening.\n\nThe end."
+
+
+def test_captions_are_left_out_but_large_first_letters_are_kept(tmp_path):
+    body = (
+        "<h2>Chapter 1</h2><p><span class='cap'>T</span>hey rode.</p>"
+        "<p class='figcap'>Figure 1. A horse.</p><p class='figcaps'>Map 1.</p><p class='tabcap'>Table 1.</p>"
+    )
+    assert one_chapter(tmp_path, body) == "They rode."
+
+
+def test_a_title_that_differs_slightly_from_the_contents_is_not_repeated(tmp_path):
+    pages = {"a.xhtml": "<h1>2</h1><h1>The Voyage of the Heron and the Founding of a Harbour</h1><p>They sailed.</p>"}
+    toc = [("2 The Voyage of the Heron and Founding of a Harbour", "a.xhtml", [])]
+    book = read_book(make_epub(tmp_path / "x.epub", pages, toc))
+    assert summary(book) == [("2 The Voyage of the Heron and Founding of a Harbour", "They sailed.")]
+
+
+def test_reference_sections_are_left_out(tmp_path):
+    names = ["Chapter 1", "Appendix I", "List of Boxes", "List of Abbreviations", "Select Bibliography"]
+    pages = {f"{i}.xhtml": f"<h2>{name}</h2><p>Text.</p>" for i, name in enumerate(names)}
+    toc = [(name, f"{i}.xhtml", []) for i, name in enumerate(names)]
+    book = read_book(make_epub(tmp_path / "x.epub", pages, toc))
+    assert [c.title for c in book.chapters] == ["Chapter 1"]
+    assert [s.title for s in book.skipped] == names[1:]
+
+
 def test_copy_protection_is_explained(tmp_path):
     def encryption(algorithm):
         return {

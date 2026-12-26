@@ -25,7 +25,7 @@ SKIPPED_KINDS = set(
 )
 SKIPPED_CLASS = re.compile(
     r"(page-?_?(num(ber)?|no|break)s?|pb|line-?_?(num(ber)?|no)s?|foot-?notes?|end-?notes?|note-?ref|"
-    r"footnote-?ref|fnanchor|(fig|img|image)?-?caption|pg-?header|pg-?footer|pg-boilerplate)", re.I
+    r"footnote-?ref|fnanchor|((fig(ure)?|img|image|pic|photo|map|tab(le)?)[-_]?cap|([a-z]+[-_]?)?caption)s?|pg-?header|pg-?footer|pg-boilerplate)", re.I
 )
 PAGE_ID = re.compile(r"(page|pg|p)[-_]?[\divxlc]+", re.I)
 PAGE_TEXT = re.compile(r"[\[({]?\s*(page|pg?\.?)?\s*[\divxlc]+\s*[\])}]?", re.I)
@@ -35,7 +35,7 @@ VERSE_LINE = re.compile(r".*verse.*|(poem|poetry)?[-_]?line[-_]?(indent)?\d*", r
 STANZA = re.compile(r"stanza|line-?group|lg", re.I)
 STANZA_START = re.compile(r".*(indent|first|start)", re.I)
 SCENE_BREAK = re.compile(r"(space|scene|section|thought|text)[-_]?break", re.I)
-SECTION_TITLE = re.compile(r"(.*([-_]|[a-z](?=H)))?(sub|sect?|cen)?[Hh]ead(ing)?(Left|Right|[A-Z0-9])?")
+SECTION_TITLE = re.compile(r"(.*([-_]|[a-z](?=H)))?(sub|sect?|cen|b|box)?[Hh]ead(ing)?(Left|Right|[A-Z0-9])?")
 SECTION_TITLE_WORDS = 15
 ORNAMENT = re.compile(r"[\s*•·⁂❦❧~#✻✽–—_-]+")
 
@@ -146,8 +146,45 @@ def _is_skipped(node: Node, in_heading: bool, in_sup: bool) -> bool:
     return not in_heading or in_sup or node.tag == "sup"
 
 
+def _fragment(link: Node) -> str:
+    return link.attrs.get("href", "").partition("#")[2]
+
+
+def _linked_notes(page: Node) -> set[int]:
+    """The paragraphs that are notes: each opens with a link to its own mark.
+
+    The mark in the text links to the note and the note links back, so this
+    finds endnotes at the end of a chapter whatever their class names are.
+    """
+    links = {node.attrs["id"]: node for node in page.walk() if node.tag == "a" and "id" in node.attrs}
+    notes = set()
+    for node in page.walk():
+        if node.tag not in ("p", "li", "div") or any(
+            child.tag in BLOCKS for child in node.walk() if child is not node
+        ):
+            continue
+        first = next((child for child in node.walk() if child.tag == "a" and _fragment(child)), None)
+        if first is None or not NOTE_TEXT.fullmatch(first.text().strip()):
+            continue
+        mark = links.get(_fragment(first))
+        returns = mark is not None and mark is not first and _fragment(mark) == first.attrs.get("id")
+        if returns and node.text().strip().startswith(first.text().strip()):
+            notes.add(id(node))
+    # Ordinary text can open with a mark too. The mark comes before its note.
+    seen: set[str] = set()
+    for node in page.walk():
+        if id(node) in notes:
+            first = next(child for child in node.walk() if child.tag == "a" and _fragment(child))
+            if _fragment(first) not in seen:
+                notes.discard(id(node))
+        if node.tag == "a" and "id" in node.attrs:
+            seen.add(node.attrs["id"])
+    return notes
+
+
 class _Extractor:
-    def __init__(self) -> None:
+    def __init__(self, notes: set[int]) -> None:
+        self.notes = notes
         self.blocks: list[Block] = []
         self.parts: list[str] = []
         self.linked = 0
@@ -204,7 +241,7 @@ class _Extractor:
         for name in ("id", "name"):
             if node.attrs.get(name):
                 self.anchors.add(node.attrs[name])
-        if _is_skipped(node, level > 0, sup):
+        if id(node) in self.notes or _is_skipped(node, level > 0, sup):
             # Links may still point inside what is left out.
             for inner in node.walk():
                 self.anchors.update(filter(None, [inner.attrs.get("id")]))
@@ -265,7 +302,7 @@ def _drop_line_numbers(blocks: list[Block]) -> None:
 
 
 def extract_blocks(page: Node) -> list[Block]:
-    extractor = _Extractor()
+    extractor = _Extractor(_linked_notes(page))
     extractor.visit(page)
     extractor.flush()
     if extractor.anchors:
