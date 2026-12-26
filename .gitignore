@@ -1,0 +1,14 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
+
+# Keep secrets and books out of this public repository
+.env
+*.epub
+*.m4b
+*.mp3
+*.wav
+/out/
