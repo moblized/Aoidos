@@ -149,6 +149,71 @@ def test_parts_listed_beside_their_chapters(tmp_path):
     ]
 
 
+def test_chapters_listed_inside_another_chapter(tmp_path):
+    """The Age of Fable, Project Gutenberg book 3327, is listed like this."""
+    names = ["Chapter VI", "PYTHON", "DAPHNE", "Chapter VII", "MYRMIDONS", "Chapter VIII", "ECHO", "Epilogue"]
+    depths = [1, 1, 2, 0, 1, 1, 2, 0]
+    page = "".join(f'<h2 id="n{i}">{name}</h2><p>Text {i}.</p>' for i, name in enumerate(names))
+
+    def nest(start, depth):
+        """Entries at this depth from start, each with the deeper ones after it."""
+        entries, i = [], start
+        while i < len(names) and depths[i] >= depth:
+            inside, following = nest(i + 1, depths[i] + 1)
+            entries.append((names[i], f"a.xhtml#n{i}", inside))
+            i = following
+        return entries, i
+
+    book = read_book(make_epub(tmp_path / "x.epub", {"a.xhtml": page}, nest(0, 0)[0]))
+    assert [c.title for c in book.chapters] == ["Chapter VI", "Chapter VII", "Chapter VIII", "Epilogue"]
+    assert book.chapters[0].text == "Text 0.\n\nPYTHON\n\nText 1.\n\nDAPHNE\n\nText 2."
+    assert book.chapters[2].text == "Text 5.\n\nECHO\n\nText 6."
+
+
+def test_a_section_too_long_for_one_chapter_is_divided_at_its_headings(tmp_path):
+    tale = f"<p>{'word ' * 11_000}</p>"
+    body = f"<h1>Legends</h1><h1>Introduction</h1><p>{'hear ' * 25}</p>"
+    body += "".join(f"<h5>{name}</h5>{tale}" for name in ("Orlando", "Rinaldo", "Ogier"))
+    toc = [("Legends Introduction", "a.xhtml", [])]
+    book = read_book(make_epub(tmp_path / "x.epub", {"a.xhtml": body}, toc))
+    assert [c.title for c in book.chapters] == ["Legends Introduction", "Orlando", "Rinaldo", "Ogier"]
+
+
+def test_a_part_that_shares_a_page_with_its_first_chapter(tmp_path):
+    pages = {
+        "a.xhtml": "<h1>King Arthur</h1><h2>Chapter I</h2><p>One.</p>",
+        "b.xhtml": "<h2>Chapter II</h2><p>Two.</p>",
+        "c.xhtml": "<h2>Glossary</h2><p>Words.</p>",
+    }
+    toc = [("King Arthur", "a.xhtml", []), ("Chapter II", "b.xhtml", []), ("Glossary", "c.xhtml", [])]
+    book = read_book(make_epub(tmp_path / "x.epub", pages, toc))
+    assert [(c.title, c.part) for c in book.chapters] == [("Chapter I", "King Arthur"), ("Chapter II", "King Arthur")]
+    assert book.chapters[0].narration == "King Arthur\n\nChapter I\n\nOne."
+
+
+def test_containers_with_other_names_are_read_aloud(tmp_path):
+    pages = {
+        "a.xhtml": '<h1>Story I. Perseus</h1><h2 id="p">Part I</h2><p>One.</p>',
+        "b.xhtml": '<h1>Story II. Theseus</h1><h2 id="p">Part I</h2><p>Two.</p>',
+    }
+    toc = [
+        ("Story I. Perseus", "a.xhtml", [("Part I", "a.xhtml#p", [])]),
+        ("Story II. Theseus", "b.xhtml", [("Part I", "b.xhtml#p", [])]),
+    ]
+    book = read_book(make_epub(tmp_path / "x.epub", pages, toc))
+    assert book.chapters[0].narration == "Story I. Perseus\n\nPart I\n\nOne."
+    assert book.chapters[1].narration == "Story II. Theseus\n\nPart I\n\nTwo."
+
+
+def test_bracketed_footnotes_are_left_out(tmp_path):
+    body = (
+        "<h2>Chapter 1</h2><p>Jupiter (Zeus [Footnote: Greek.]) ruled.</p>"
+        "<p>[Footnote: Gray says:</p><p>Enchanting shell!]</p><p>On [he] went.</p>"
+    )
+    book = read_book(make_epub(tmp_path / "x.epub", {"a.xhtml": body}, [("Chapter 1", "a.xhtml", [])]))
+    assert book.chapters[0].text == "Jupiter (Zeus) ruled.\n\nOn [he] went."
+
+
 def test_a_preface_missing_from_the_contents_is_kept(tmp_path):
     preface = "word " * 150
     pages = {
@@ -243,6 +308,12 @@ def test_command_writes_numbered_files_and_book_json(tmp_path, capsys):
     # A second run must not mix two books or overwrite edits.
     assert main([str(path), str(out)]) == 1
     assert "not an empty folder" in capsys.readouterr().err
+
+
+def test_a_very_long_chapter_is_a_warning(tmp_path, capsys):
+    path = make_epub(tmp_path / "x.epub", {"a.xhtml": f"<h2>Tale</h2><p>{'word ' * 30_000}</p>"})
+    assert main([str(path), str(tmp_path / "out")]) == 0
+    assert "'Tale' is very long" in capsys.readouterr().err
 
 
 def test_a_file_that_is_not_an_epub_is_an_error_not_a_crash(tmp_path, capsys):

@@ -37,8 +37,10 @@ and a `book.json` that lists them in order:
   part starts there, then the chapter title, then the text.
 - One blank line separates paragraphs, and two mark a scene break. Single line
   breaks appear only where the book has them, such as in verse.
-- Markup, page numbers, picture captions, footnotes, contents pages, copyright
-  pages and Project Gutenberg's licence are left out.
+- Markup, page numbers, picture captions, footnotes, contents pages,
+  glossaries, indexes, copyright pages and Project Gutenberg's licence are left out.
+- A section of more than 30,000 words, about three hours of audio, is divided at
+  the headings inside it. If it has none, the command prints a warning.
 - `skipped` lists whole sections that were left out, so check it if something
   seems to be missing.
 

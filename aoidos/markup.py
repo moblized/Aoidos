@@ -96,10 +96,14 @@ class Block:
     """One paragraph, heading or scene break, with the link targets it holds."""
 
     text: str
-    heading: bool = False
+    level: int = 0  # 1 to 6 for a heading
     scene_break: bool = False
     link: bool = False  # the whole block is a link inside the book
     anchors: set[str] = field(default_factory=set)
+
+    @property
+    def heading(self) -> bool:
+        return self.level > 0
 
 
 def clean(text: str) -> str:
@@ -140,7 +144,7 @@ class _Extractor:
         self.linked = 0
         self.anchors: set[str] = set()
 
-    def flush(self, heading: bool) -> None:
+    def flush(self, level: int = 0) -> None:
         raw = "".join(self.parts)
         text = clean(raw)
         length = len("".join(raw.split()))
@@ -151,22 +155,22 @@ class _Extractor:
         if ORNAMENT.fullmatch(text):
             self.scene_break()
             return
-        if heading:
+        if level:
             text = text.replace("\n", " ")
-        self.blocks.append(Block(text, heading, link=link, anchors=self.anchors))
+        self.blocks.append(Block(text, level, link=link, anchors=self.anchors))
         self.anchors = set()
 
     def scene_break(self) -> None:
         self.blocks.append(Block("", scene_break=True, anchors=self.anchors))
         self.anchors = set()
 
-    def visit(self, node: Node, heading=False, link=False, sup=False, pre=False) -> None:
-        if node.tag in BLOCKS and not (heading and node.tag not in HEADINGS):
-            self.flush(heading)
+    def visit(self, node: Node, level=0, link=False, sup=False, pre=False) -> None:
+        if node.tag in BLOCKS and not (level and node.tag not in HEADINGS):
+            self.flush(level)
         for name in ("id", "name"):
             if node.attrs.get(name):
                 self.anchors.add(node.attrs[name])
-        if _is_skipped(node, heading, sup):
+        if _is_skipped(node, level > 0, sup):
             # Links may still point inside what is left out.
             for inner in node.walk():
                 self.anchors.update(filter(None, [inner.attrs.get("id")]))
@@ -181,27 +185,28 @@ class _Extractor:
             if len(alt) == 1 and alt.isalpha():
                 self.parts.append(alt)
 
-        heading = heading or node.tag in HEADINGS
+        if not level and node.tag in HEADINGS:
+            level = int(node.tag[1])
         pre = pre or node.tag == "pre"
         href = node.attrs.get("href", "")
         link = link or (node.tag == "a" and bool(href) and "://" not in href)
         for child in node.children:
             if isinstance(child, Node):
-                self.visit(child, heading, link, sup or node.tag == "sup", pre)
+                self.visit(child, level, link, sup or node.tag == "sup", pre)
                 continue
             self.parts.append(child if pre else re.sub(r"\s+", " ", child))
             if link:
                 self.linked += len("".join(child.split()))
         if node.tag in ("td", "th"):
             self.parts.append(" ")
-        if node.tag in BLOCKS and (node.tag in HEADINGS or not heading):
-            self.flush(heading)
+        if node.tag in BLOCKS and (node.tag in HEADINGS or not level):
+            self.flush(level)
 
 
 def extract_blocks(page: Node) -> list[Block]:
     extractor = _Extractor()
     extractor.visit(page)
-    extractor.flush(False)
+    extractor.flush()
     if extractor.anchors:
         extractor.blocks.append(Block("", anchors=extractor.anchors))
     return extractor.blocks

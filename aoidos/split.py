@@ -9,12 +9,13 @@ import sys
 import unicodedata
 from pathlib import Path
 
-from .chapters import Book, read_book
+from .chapters import LONG_WORDS, Book, read_book
 from .epub import EpubError
 
 
 def _slug(title: str) -> str:
-    title = re.sub(r"[–—]", "-", title)
+    title = re.sub(r"[–—]", "-", title).replace("æ", "ae").replace("œ", "oe")
+    title = title.replace("Æ", "Ae").replace("Œ", "Oe")
     plain = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
     plain = re.sub(r"['’]", "", plain.lower())
     return re.sub(r"[^a-z0-9]+", "-", plain)[:60].strip("-") or "chapter"
@@ -74,6 +75,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {path.name}  ({chapter.words:,} words)")
     for item in book.skipped:
         print(f"  left out: {item.title}, {item.reason} ({item.words:,} words)")
+    for chapter in book.chapters:
+        if chapter.words >= LONG_WORDS:
+            print(
+                f"aoidos-split: warning: {chapter.title!r} is very long. "
+                "The book may not mark where its chapters start.",
+                file=sys.stderr,
+            )
     return 0
 
 
