@@ -25,6 +25,7 @@ from pathlib import Path
 from .download import cache_dir, fetch
 from .errors import Unavailable, VoiceError
 from .listen import Listener
+from .years import say_years
 
 
 class Phonon:
@@ -71,7 +72,8 @@ class Phonon:
         if voice not in self._voices:
             self._tts.add_voice(voice, str(self._find_voice(voice)))
             self._voices.add(voice)
-        return self._tts.synth(text, voice=voice)
+        # It says 1206 as "one thousand two hundred six" if left to itself.
+        return self._tts.synth(say_years(text), voice=voice)
 
     def _find_voice(self, voice: str) -> Path:
         catalog = fetch(self.VOICES + "voices.jsonl", self._folder / "voices.jsonl")

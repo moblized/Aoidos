@@ -325,3 +325,11 @@ def test_fallback_has_the_same_kind_of_voice(book, monkeypatch, capsys, voice, f
     monkeypatch.setitem(speak.ENGINES, "phonon", Local)
     assert main([str(book), "--chapter", "1", "--voice", voice]) == 0
     assert f"by phonon, {fallback}" in capsys.readouterr().out
+
+
+def test_passages_full_of_dates_are_shorter():
+    text = "He ruled (1361, 1363,1365), and " * 10 + "then he died."
+    pieces = split_text(text, 400)
+    assert all(len(piece.text) <= 200 for piece in pieces)
+    assert " ".join(piece.text for piece in pieces) == text.replace("1363,1365", "1363, 1365")
+    assert split_text("It cost 1,234,567 coins.", 400)[0].text == "It cost 1,234,567 coins."

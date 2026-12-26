@@ -30,6 +30,7 @@ PARAGRAPH_PAUSE = 0.8  # long enough to notice when the book is played at 1.5x
 SCENE_PAUSE = 2.0
 CLOSERS = "\"'”’)]"
 HEADING = re.compile(r"(chapter|part|book|volume|section|act|scene) ([ivxlc]+)\b(?!['’])", re.I)
+YEARS = re.compile(r"(?<=\b\d{4}),(?=\d{4}\b)")
 CAPITALS = re.compile(r"\b[A-Z]+(?:[ -][A-Z]+)+\b|\b[A-Z]{5,}\b")
 ROMAN = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100}
 
@@ -85,13 +86,15 @@ def merge_paragraphs(pieces: list[Piece], limit: int) -> list[Piece]:
 
 
 def _readable(text: str) -> str:
-    """Rewrite what the engines misread: numerals in headings, and capitals.
+    """Rewrite what the engines misread: numerals in headings, years and capitals.
 
     Phonon says "CHAPTER XII" as "Chapter D 12" and garbles "ORANGE MARMALADE".
+    It reads "1367,1369" as one number.
     A short word in capitals on its own may be an acronym, so it stays.
     """
     if heading := HEADING.match(text):
         text = f"{heading[1].capitalize()} {_roman(heading[2])}{text[heading.end():]}"
+    text = YEARS.sub(", ", text)
     return CAPITALS.sub(lambda match: match[0].lower(), text)
 
 
@@ -100,10 +103,19 @@ def _roman(numeral: str) -> int:
     return sum(-a if a < b else a for a, b in zip(values, [*values[1:], 0]))
 
 
+def _room(text: str, limit: int) -> int:
+    """Allow fewer characters where there are many digits, which take longer to say.
+
+    Phonon stopped before the end of a sentence with ten dates in it.
+    """
+    digits = sum(map(str.isdigit, text[:limit]))
+    return max(limit // 2, limit - 3 * digits)
+
+
 def _cut(text: str, limit: int) -> list[str]:
     parts = []
-    while len(text) > limit:
-        end = _last_break(text, limit)
+    while len(text) > (room := _room(text, limit)):
+        end = _last_break(text, room)
         parts.append(text[:end].strip())
         text = text[end:].strip()
     return [*parts, text]
