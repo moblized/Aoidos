@@ -313,3 +313,15 @@ def test_no_key_uses_the_fallback_unless_it_is_off(book, monkeypatch, capsys):
     assert "GEMINI_API_KEY is not set" in capsys.readouterr().err
     assert main([str(book), "--chapter", "1", "--fallback-voice", "Hugh"]) == 0
     assert "by phonon, Hugh" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("voice, fallback", [("Historian", "Trevor"), ("Charon", "Local voice")])
+def test_fallback_has_the_same_kind_of_voice(book, monkeypatch, capsys, voice, fallback):
+    class Local(FakeEngine):
+        default_voice = "Local voice"
+        CAST = voices.Phonon.CAST
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setitem(speak.ENGINES, "phonon", Local)
+    assert main([str(book), "--chapter", "1", "--voice", voice]) == 0
+    assert f"by phonon, {fallback}" in capsys.readouterr().out

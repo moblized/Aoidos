@@ -86,6 +86,8 @@ later, and `--overwrite` replaces them. The first run downloads the models: abou
   [Gemini's voices][gemini-voices], such as `Charon`, works too.
 - Phonon's default is `Old Mortlake`, an old, low, slow British storyteller.
   `--fallback-voice Preston` picks a younger American one when Phonon takes over.
+  Phonon's `historian` is `Trevor`, its closest voice to Gemini's, and it takes over
+  from that one by itself.
 - `--engine` picks `gemini`, the cheaper `gemini-lite`, `phonon`, or `kokoro`
   after `pip install -e '.[kokoro]'`. [Phonon's voices][voices] have samples to
   listen to.

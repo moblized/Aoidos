@@ -31,6 +31,8 @@ class Phonon:
     """Gradium's Phonon 31M, English only. The model and voices are Apache 2.0."""
 
     default_voice = "Old Mortlake"  # an old, low, slow storyteller
+    # Gemini voices of ours with a counterpart here: the closest in pitch and liveliness.
+    CAST = {"historian": "Trevor"}
     max_chars = 400  # it reads this much without losing words
     reads_paragraphs = False
     # Slower than the model's own pace, which was misheard more often at 1.5x.
@@ -65,6 +67,7 @@ class Phonon:
         self.sample_rate = self._tts.sample_rate
 
     def speak(self, text: str, voice: str):
+        voice = self.CAST.get(voice.lower(), voice)
         if voice not in self._voices:
             self._tts.add_voice(voice, str(self._find_voice(voice)))
             self._voices.add(voice)

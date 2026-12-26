@@ -208,7 +208,12 @@ def main(argv: list[str] | None = None) -> int:
         # the earlier one for good, so that the narrator changes at most once.
         narrators = [(args.engine, args.voice)]
         if args.fallback not in ("none", args.engine):
-            narrators.append((args.fallback, args.fallback_voice))
+            voice = args.fallback_voice
+            if not voice and args.voice:
+                # Stay with the same kind of voice if the fallback has one.
+                counterparts = getattr(ENGINES[args.fallback], "CAST", {})
+                voice = counterparts.get(args.voice.lower())
+            narrators.append((args.fallback, voice))
         engine = None
         for chapter, output in jobs:
             text = chapter.read_text(encoding="utf-8")
