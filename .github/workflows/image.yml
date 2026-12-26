@@ -13,13 +13,12 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: pip install -e '.[dev]'
-      - run: pytest
       - run: docker build -t ghcr.io/moblized/aoidos:latest .
+      - name: Test the image
+        run: >
+          docker run --rm --user root --volume "$PWD:/repo:ro" --workdir /repo
+          ghcr.io/moblized/aoidos:latest
+          sh -c "pip install --quiet 'pytest>=8' && pytest -p no:cacheprovider"
       - name: Publish
         if: github.event_name == 'push'
         run: |
