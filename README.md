@@ -45,6 +45,32 @@ and a `book.json` that lists them in order:
 Copy-protected (DRM) books can't be read, and a book made only of page images
 has no text to extract.
 
+## Read the chapters aloud
+
+This step reads each chapter with an AI voice that runs on your own computer. It
+is free and needs no account, API key or graphics card.
+
+```sh
+pip install -e '.[phonon]'
+aoidos-speak my-book --chapter 1
+```
+
+The first run downloads the voice model, about 100 MB. Each chapter becomes a
+WAV file beside its text, such as `001-chapter-i-down-the-rabbit-hole.wav`. Leave
+out `--chapter` to read the whole book. Chapters that already have audio are
+kept, so you can stop and carry on later, and `--overwrite` replaces them.
+
+- `--voice Hugh` picks another voice. [Phonon's voices][voices] have samples to
+  listen to.
+- `--engine kokoro` uses the Kokoro engine instead, after
+  `pip install -e '.[kokoro]'`. Its voices include `af_heart` and `bm_george`.
+- Both engines are set up for English only.
+
+[docs/voice-engines.md](docs/voice-engines.md) compares these engines with paid
+ones such as ElevenLabs, with prices and measured speed.
+
+[voices]: https://huggingface.co/gradium/phonon-voices
+
 ## Tests
 
 ```sh
