@@ -1,12 +1,17 @@
+import base64
+import io
 import json
+import urllib.error
 import wave
 
 import pytest
 
-from aoidos import speak, voices
+from aoidos import download, speak, voices
+from aoidos.errors import Unavailable, VoiceError
+from aoidos.listen import compare
 from aoidos.speak import (
     PARAGRAPH_PAUSE, SCENE_PAUSE, SENTENCE_PAUSE, Piece, SpeakError, find_chapters, main,
-    speak_text, split_text,
+    merge_paragraphs, speak_text, split_text,
 )
 
 
@@ -15,6 +20,8 @@ class FakeEngine:
 
     sample_rate = 100
     default_voice = "fake"
+    max_chars = 400
+    reads_paragraphs = False
     fail_on = None
 
     def __init__(self):
@@ -23,14 +30,14 @@ class FakeEngine:
 
     def speak(self, text, voice):
         if self.fail_on and self.fail_on in text:
-            raise voices.VoiceError("broken")
+            raise VoiceError("broken")
         self.requests.append((text, voice))
         return [0.5] * 100
 
 
 @pytest.fixture
 def fake(monkeypatch):
-    monkeypatch.setitem(speak.ENGINES, "phonon", FakeEngine)
+    monkeypatch.setitem(speak.ENGINES, "gemini", FakeEngine)
 
 
 @pytest.fixture
@@ -110,7 +117,7 @@ def test_samples_out_of_range_are_clipped():
 
 def test_failure_leaves_no_file(tmp_path, monkeypatch):
     monkeypatch.setattr(FakeEngine, "fail_on", "Two")
-    with pytest.raises(voices.VoiceError):
+    with pytest.raises(VoiceError):
         speak_text("One.\n\nTwo.", FakeEngine(), "v", tmp_path / "out.wav")
     assert list(tmp_path.iterdir()) == []
 
@@ -150,8 +157,144 @@ def test_main_reports_errors(tmp_path, fake, capsys):
 def test_download_with_wrong_content_is_rejected(tmp_path):
     source, target = tmp_path / "model.bin", tmp_path / "cache" / "model.bin"
     source.write_bytes(b"model")
-    with pytest.raises(voices.VoiceError, match="not the expected file"):
-        voices.fetch(source.as_uri(), target, "0" * 64)
+    with pytest.raises(VoiceError, match="not the expected file"):
+        download.fetch(source.as_uri(), target, "0" * 64)
     assert list(target.parent.iterdir()) == []
     good = "9372c470eeadd5ecd9c3c74c2b3cb633f8e2f2fad799250a0f70d652b6b825e4"
-    assert voices.fetch(source.as_uri(), target, good).read_bytes() == b"model"
+    assert download.fetch(source.as_uri(), target, good).read_bytes() == b"model"
+
+
+def test_paragraphs_are_merged_within_a_scene():
+    pieces = split_text("One.\n\nTwo.\n\n\nThree.\n\nFour.\n\nFive.")
+    assert merge_paragraphs(pieces, limit=12) == [
+        Piece("One.\nTwo.", SCENE_PAUSE),
+        Piece("Three.\nFour.", PARAGRAPH_PAUSE),
+        Piece("Five.", PARAGRAPH_PAUSE),
+    ]
+
+
+def gemini_reply(samples=b"\x00\x40\x00\xc0", status="completed"):
+    wav = io.BytesIO()
+    with wave.open(wav, "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(24000)
+        file.writeframes(samples)
+    audio = {"type": "audio", "data": base64.b64encode(wav.getvalue()).decode()}
+    return {"status": status, "steps": [{"type": "model_output", "content": [audio]}]}
+
+
+class FakeListener:
+    """Hears what the test tells it to, then the right text."""
+
+    heard = []
+
+    def find_flaw(self, text, samples, rate):
+        return compare(text, self.heard.pop(0) if self.heard else text)
+
+
+@pytest.fixture
+def google(monkeypatch):
+    """Answers Gemini requests from a list, and records the requests."""
+    answers, requests = [], []
+
+    def urlopen(request, timeout):
+        requests.append(request)
+        answer = answers.pop(0)
+        if isinstance(answer, tuple):
+            code, message = answer
+            body = io.BytesIO(json.dumps({"error": {"message": message}}).encode())
+            raise urllib.error.HTTPError(request.full_url, code, "reason", {}, body)
+        return io.BytesIO(json.dumps(answer).encode())
+
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setattr(voices.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(voices.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(voices, "Listener", FakeListener)
+    monkeypatch.setattr(FakeListener, "heard", [])
+    return answers, requests
+
+
+def test_gemini_keeps_instructions_out_of_the_text(google):
+    answers, requests = google
+    answers.append(gemini_reply())
+    assert voices.Gemini().speak("Hello.", "Kore") == [0.5, -0.5]
+    body = json.loads(requests[0].data)
+    assert body["input"][0]["content"][0]["text"] == "Hello."
+    assert body["generation_config"] == {"speech_config": [{"voice": "Kore"}]}
+    assert requests[0].get_header("X-goog-api-key") == "key"
+
+
+def test_gemini_tries_again_when_busy(google):
+    answers, requests = google
+    answers += [(429, "slow down"), (503, "busy"), gemini_reply()]
+    assert len(voices.Gemini().speak("Hello.", "Kore")) == 2
+    assert len(requests) == 3
+
+
+@pytest.mark.parametrize("answers, unavailable, message", [
+    ([(400, "no such voice")], False, "no such voice"),
+    ([(402, "credits depleted")], True, "out of credits"),
+    ([(429, "Quota exceeded: requests per day")], False, "after midnight"),
+    ([(429, "spend limit")] * 4, True, "spend limit"),
+    ([(503, "busy")] * 4, False, "busy"),
+    ([gemini_reply(status="incomplete")], False, "did not finish"),
+])
+def test_gemini_failures(google, answers, unavailable, message):
+    google[0].extend(answers)
+    with pytest.raises(VoiceError, match=message) as caught:
+        voices.Gemini().speak("Hello.", "Kore")
+    assert isinstance(caught.value, Unavailable) == unavailable
+    assert google[0] == []
+
+
+TEXT = "In another moment down went Alice after it, never once considering how to get out."
+
+
+def test_gemini_reads_again_when_it_skipped_something(google):
+    google[0].extend([gemini_reply(b"\0\0"), gemini_reply()])
+    FakeListener.heard = ["In another moment"]
+    assert voices.Gemini().speak(TEXT, "Kore") == [0.5, -0.5]
+
+
+def test_gemini_keeps_the_best_reading_and_warns(google, capsys):
+    google[0].extend([gemini_reply(b"\0\0"), gemini_reply(), gemini_reply(b"\0\0")])
+    FakeListener.heard = ["In", "In another moment down", "In another"]
+    assert voices.Gemini().speak(TEXT, "Kore") == [0.5, -0.5]
+    assert "may have skipped 11 words" in capsys.readouterr().err
+
+
+def test_compare_finds_skipped_and_added_passages():
+    assert compare(TEXT, "in another moment, down went ALICE after it never once "
+                         "considering how too get out") is None
+    assert compare(TEXT, "In another moment").kind == "skipped"
+    assert compare(TEXT, f"{TEXT} {TEXT}").kind == "added"
+
+
+def test_fallback_takes_over_from_the_start_of_the_chapter(book, monkeypatch, capsys):
+    class RunsOut(FakeEngine):
+        def speak(self, text, voice):
+            if "002" in text and "More" in text:
+                raise Unavailable("out of credits")
+            return super().speak(text, voice)
+
+    class Local(FakeEngine):
+        default_voice = "local"
+
+    (book / "002-two.txt").write_text("Text of 002.\n\n\nMore of 002.", encoding="utf-8")
+    monkeypatch.setitem(speak.ENGINES, "gemini", RunsOut)
+    monkeypatch.setitem(speak.ENGINES, "phonon", Local)
+    assert main([str(book), "--voice", "Charon"]) == 0
+    assert FakeEngine.last.requests == [("Text of 002.", "local"), ("More of 002.", "local")]
+    output = capsys.readouterr()
+    assert "by gemini, Charon" in output.out and "by phonon, local" in output.out
+    assert "phonon reads from 002-two.txt on" in output.err
+
+
+def test_no_key_uses_the_fallback_unless_it_is_off(book, monkeypatch, capsys):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setitem(speak.ENGINES, "phonon", FakeEngine)
+    assert main([str(book), "--chapter", "1", "--fallback", "none"]) == 1
+    assert "GEMINI_API_KEY is not set" in capsys.readouterr().err
+    assert main([str(book), "--chapter", "1"]) == 0
+    assert "by phonon" in capsys.readouterr().out

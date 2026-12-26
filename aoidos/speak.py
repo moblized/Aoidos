@@ -1,9 +1,12 @@
 """Read chapters aloud with an AI voice.
 
-    aoidos-speak BOOK_DIR [--chapter 1] [--engine phonon] [--voice Bryony]
+    aoidos-speak BOOK_DIR [--chapter 1] [--engine gemini] [--voice Charon]
 
 BOOK_DIR is a folder written by ``aoidos-split``, or a single text file. Each
 chapter becomes a WAV file with the same base name, ready for ``aoidos.join``.
+
+Gemini reads by default. If it can't be used, such as when its credits run out,
+a free engine takes over from the start of that chapter.
 """
 
 from __future__ import annotations
@@ -19,12 +22,12 @@ import wave
 from dataclasses import dataclass
 from pathlib import Path
 
-from .voices import ENGINES, VoiceError
+from .errors import Unavailable, VoiceError
+from .voices import ENGINES
 
-MAX_CHARS = 400  # per request; both engines read this much without losing words
 SENTENCE_PAUSE = 0.25  # seconds of silence after each kind of break
-PARAGRAPH_PAUSE = 0.6
-SCENE_PAUSE = 1.5
+PARAGRAPH_PAUSE = 0.8  # long enough to notice when the book is played at 1.5x
+SCENE_PAUSE = 2.0
 CLOSERS = "\"'”’)]"
 HEADING = re.compile(r"(chapter|part|book|volume|section|act|scene) ([ivxlc]+)\b(?!['’])", re.I)
 CAPITALS = re.compile(r"\b[A-Z]+(?:[ -][A-Z]+)+\b|\b[A-Z]{5,}\b")
@@ -43,7 +46,7 @@ class Piece:
     pause: float
 
 
-def split_text(text: str, limit: int = MAX_CHARS) -> list[Piece]:
+def split_text(text: str, limit: int = 400) -> list[Piece]:
     """Cut a chapter into pieces of at most ``limit`` characters.
 
     One blank line separates paragraphs and two or more mark a scene break. A
@@ -62,6 +65,23 @@ def split_text(text: str, limit: int = MAX_CHARS) -> list[Piece]:
         elif pieces:  # a line such as "* * *" is a scene break, not speech
             pieces[-1] = Piece(pieces[-1].text, SCENE_PAUSE)
     return pieces
+
+
+def merge_paragraphs(pieces: list[Piece], limit: int) -> list[Piece]:
+    """Join neighbouring paragraphs up to ``limit`` characters, but not across scenes.
+
+    They are joined by a single line break: Gemini often skipped what came after
+    a blank line.
+    """
+    merged: list[Piece] = []
+    for piece in pieces:
+        if merged and merged[-1].pause == PARAGRAPH_PAUSE:
+            text = f"{merged[-1].text}\n{piece.text}"
+            if len(text) <= limit:
+                merged[-1] = Piece(text, piece.pause)
+                continue
+        merged.append(piece)
+    return merged
 
 
 def _readable(text: str) -> str:
@@ -103,7 +123,9 @@ def _last_break(text: str, limit: int) -> int:
 
 def speak_text(text: str, engine, voice: str, output: Path) -> float:
     """Write ``text`` as speech to ``output`` and return its length in seconds."""
-    pieces = split_text(text)
+    pieces = split_text(text, engine.max_chars)
+    if engine.reads_paragraphs:
+        pieces = merge_paragraphs(pieces, engine.max_chars)
     if not pieces:
         raise SpeakError("there is nothing to read")
     # The final name appears only once the whole chapter is there.
@@ -162,9 +184,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="where the WAV files go (default: beside the text)")
     parser.add_argument("--chapter", type=int, action="append", metavar="N",
                         help="read only this chapter, counted from 1; can be repeated")
-    parser.add_argument("--engine", choices=ENGINES, default="phonon",
+    parser.add_argument("--engine", choices=ENGINES, default="gemini",
                         help="voice engine (default: %(default)s)")
     parser.add_argument("--voice", help="voice name (default: the engine's own)")
+    parser.add_argument("--fallback", choices=["phonon", "kokoro", "none"], default="phonon",
+                        help="engine to use when Gemini can't be, such as when its credits "
+                             "run out (default: %(default)s)")
     parser.add_argument("--overwrite", action="store_true",
                         help="replace existing audio instead of keeping it")
     args = parser.parse_args(argv)
@@ -178,15 +203,33 @@ def main(argv: list[str] | None = None) -> int:
                 jobs.append((chapter, output))
         if not jobs:
             return 0
-        engine = ENGINES[args.engine]()
-        voice = args.voice or engine.default_voice
+        # Each entry is an engine's name and voice. The later one takes over from
+        # the earlier one for good, so that the narrator changes at most once.
+        narrators = [(args.engine, args.voice)]
+        if args.fallback not in ("none", args.engine):
+            narrators.append((args.fallback, None))
+        engine = None
         for chapter, output in jobs:
+            text = chapter.read_text(encoding="utf-8")
             output.parent.mkdir(parents=True, exist_ok=True)
-            started = time.monotonic()
-            seconds = speak_text(chapter.read_text(encoding="utf-8"), engine, voice, output)
+            while True:
+                name, voice = narrators[0]
+                started = time.monotonic()
+                try:
+                    engine = engine or ENGINES[name]()
+                    voice = voice or engine.default_voice
+                    seconds = speak_text(text, engine, voice, output)
+                    break
+                except Unavailable as error:
+                    if len(narrators) == 1:
+                        raise
+                    narrators.pop(0)
+                    engine = None
+                    print(f"{error}. {narrators[0][0]} reads from {chapter.name} on.",
+                          file=sys.stderr)
             took = time.monotonic() - started
-            print(f"{output}: {seconds / 60:.1f} min of audio in {took:.0f} s "
-                  f"({seconds / took:.1f} times real time)", flush=True)
+            print(f"{output}: {seconds / 60:.1f} min of audio by {name}, {voice}, "
+                  f"in {took:.0f} s", flush=True)
     except (SpeakError, VoiceError, OSError, UnicodeDecodeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
