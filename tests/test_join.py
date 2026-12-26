@@ -66,7 +66,7 @@ def test_each_marker_sits_on_its_chapter_audio(tmp_path):
     write_book(tmp_path, [(f"Chapter {n}", f"{n:03}") for n in range(1, 5)])
     output = tmp_path / "book.m4b"
 
-    join_book(load_book(tmp_path), output)
+    join_book(load_book(tmp_path), output, pause=0)
 
     chapters = probe(output)["chapters"]
     assert [c["tags"]["title"] for c in chapters] == [f"Chapter {n}" for n in range(1, 5)]
@@ -116,7 +116,7 @@ def test_mixed_formats_keep_every_marker_in_place(tmp_path):
     write_book(tmp_path, [("A", "001"), ("B", "002"), ("C", "003")])
     output = tmp_path / "book.m4b"
 
-    join_book(load_book(tmp_path), output)
+    join_book(load_book(tmp_path), output, pause=0)
 
     info = probe(output)
     starts = [float(c["start_time"]) for c in info["chapters"]]
@@ -132,7 +132,7 @@ def test_pause_goes_between_chapters_only(tmp_path):
     write_book(tmp_path, [("One", "001"), ("Two", "002")])
     output = tmp_path / "book.m4b"
 
-    join_book(load_book(tmp_path), output, pause=1.5)
+    join_book(load_book(tmp_path), output)  # the default pause is 1.5 seconds
 
     info = probe(output)
     starts = [float(c["start_time"]) for c in info["chapters"]]
@@ -154,7 +154,7 @@ def test_chapters_follow_book_order_not_file_names(tmp_path):
     write_tone(tmp_path / "a.wav", 440, 0.5)
     write_tone(tmp_path / "b.wav", 440, 0.3)
     write_book(tmp_path, [("First", "b"), ("Second", "a")])
-    markers = join_book(load_book(tmp_path), tmp_path / "book.m4b")
+    markers = join_book(load_book(tmp_path), tmp_path / "book.m4b", pause=0)
     assert [(m.title, m.start) for m in markers] == [("First", 0), ("Second", 7200)]
 
 

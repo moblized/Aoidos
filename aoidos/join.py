@@ -24,7 +24,8 @@ from pathlib import Path
 
 AUDIO_SUFFIXES = (".wav", ".flac", ".mp3", ".m4a", ".ogg", ".opus")
 AAC_SAMPLE_RATES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000)
-MAX_PAUSE = 60  # seconds
+DEFAULT_PAUSE = 1.5  # seconds of silence between chapters
+MAX_PAUSE = 60
 BYTES_PER_SAMPLE = 2  # audio passes between the ffmpeg processes as s16le
 
 
@@ -90,7 +91,7 @@ def join_book(
     *,
     cover: Path | None = None,
     bitrate: str | None = None,
-    pause: float = 0,
+    pause: float = DEFAULT_PAUSE,
     overwrite: bool = False,
 ) -> list[Marker]:
     """Write ``book`` to ``output`` as an M4B and return the chapter markers.
@@ -299,8 +300,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--audio-dir", type=Path, help="folder with the audio (default: book_dir)")
     parser.add_argument("--cover", type=Path, help="JPEG or PNG cover image")
     parser.add_argument("--bitrate", help="AAC bitrate (default: 64k mono, 128k stereo)")
-    parser.add_argument("--pause", type=float, default=0, metavar="SECONDS",
-                        help="silence between chapters (default: none)")
+    parser.add_argument("--pause", type=float, default=DEFAULT_PAUSE, metavar="SECONDS",
+                        help="silence between chapters (default: %(default)s)")
     parser.add_argument("--overwrite", action="store_true", help="replace an existing output file")
     args = parser.parse_args(argv)
     try:
