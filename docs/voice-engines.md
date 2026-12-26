@@ -9,7 +9,9 @@ people pick the better of two clips without knowing which engine made them. The
 clips are short, so the score says little about hours of narration.
 
 The last column is a guess at one novel: 500,000 characters, about 90,000 words
-and 9 hours of audio at the pace used here.
+and 9 hours of audio. The storyteller voices read more slowly, so a novel takes
+them 10 to 11 hours and costs about $8 to $10 with Gemini Flash, or $17 to $19
+from 1 January 2027.
 
 | Engine | Runs | Elo | License or terms | Listed price | One novel |
 | --- | --- | --- | --- | --- | --- |
@@ -49,6 +51,14 @@ of a 2.3 GHz Intel Xeon. The two ran at the same time, so each is faster alone.
 | --- | --- | --- | --- | --- | --- |
 | Gemini Flash, Charon | 7.0 min | 109 s | 165 | 4.2% differ | 4.4% differ |
 | Phonon, Preston | 7.4 min | 64 s | 156 | 3.6% differ | 5.0% differ |
+
+"Latona and the Rustics" from the same book (799 words), three at the same time:
+
+| Engine, voice | Audio | Words a minute | Word check | Word check at 1.5x |
+| --- | --- | --- | --- | --- |
+| Gemini Flash, storyteller-12 | 5.4 min | 147 | 2.5% differ | 3.3% differ |
+| Gemini Flash, storyteller-9 | 5.7 min | 140 | 2.9% differ | 3.3% differ |
+| Phonon, Old Mortlake | 6.7 min | 119 | 4.6% differ | 5.1% differ |
 
 The word check transcribes the audio with speech recognition (faster-whisper,
 `base.en`) and compares it with the text. It counts the recogniser's own errors

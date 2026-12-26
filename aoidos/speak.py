@@ -1,6 +1,6 @@
 """Read chapters aloud with an AI voice.
 
-    aoidos-speak BOOK_DIR [--chapter 1] [--engine gemini] [--voice Charon]
+    aoidos-speak BOOK_DIR [--chapter 1] [--engine gemini] [--voice storyteller-12]
 
 BOOK_DIR is a folder written by ``aoidos-split``, or a single text file. Each
 chapter becomes a WAV file with the same base name, ready for ``aoidos.join``.
@@ -190,6 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fallback", choices=["phonon", "kokoro", "none"], default="phonon",
                         help="engine to use when Gemini can't be, such as when its credits "
                              "run out (default: %(default)s)")
+    parser.add_argument("--fallback-voice", help="voice name for the fallback engine")
     parser.add_argument("--overwrite", action="store_true",
                         help="replace existing audio instead of keeping it")
     args = parser.parse_args(argv)
@@ -207,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
         # the earlier one for good, so that the narrator changes at most once.
         narrators = [(args.engine, args.voice)]
         if args.fallback not in ("none", args.engine):
-            narrators.append((args.fallback, None))
+            narrators.append((args.fallback, args.fallback_voice))
         engine = None
         for chapter, output in jobs:
             text = chapter.read_text(encoding="utf-8")

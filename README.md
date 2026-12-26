@@ -76,8 +76,11 @@ later, and `--overwrite` replaces them. The first run downloads the models: abou
   computer compares each passage with the text. A flawed one is requested up to
   two more times, which Google charges for, and a warning shows if it stays
   flawed.
-- `--voice Gacrux` picks another of [Gemini's voices][gemini-voices]. The default
-  is Charon.
+- The default voice is `storyteller-12`, a deep, older American storyteller.
+  `--voice storyteller-9` is similar and a little slower. Any other of
+  [Gemini's voices][gemini-voices], such as `Charon`, works too.
+- Phonon's default is `Old Mortlake`, an old, low, slow British storyteller.
+  `--fallback-voice Preston` picks a younger American one when Phonon takes over.
 - `--engine` picks `gemini`, the cheaper `gemini-lite`, `phonon`, or `kokoro`
   after `pip install -e '.[kokoro]'`. [Phonon's voices][voices] have samples to
   listen to.

@@ -30,7 +30,7 @@ from .listen import Listener
 class Phonon:
     """Gradium's Phonon 31M, English only. The model and voices are Apache 2.0."""
 
-    default_voice = "Preston"
+    default_voice = "Old Mortlake"  # an old, low, slow storyteller
     max_chars = 400  # it reads this much without losing words
     reads_paragraphs = False
     # Slower than the model's own pace, which was misheard more often at 1.5x.
@@ -74,7 +74,7 @@ class Phonon:
         catalog = fetch(self.VOICES + "voices.jsonl", self._folder / "voices.jsonl")
         for line in catalog.read_text(encoding="utf-8").splitlines():
             entry = json.loads(line)
-            if entry["name"] == voice and entry["language"] == "en":
+            if entry["name"].lower() == voice.lower() and entry["language"] == "en":
                 name = entry["filename"].rsplit("/", 1)[1]
                 return fetch(self.VOICES + entry["filename"], self._folder / "voices" / name)
         raise VoiceError(f"Phonon has no English voice {voice!r}")
@@ -123,7 +123,7 @@ class Gemini:
     text and requested again if it doesn't match.
     """
 
-    default_voice = "Charon"
+    default_voice = "storyteller-12"
     # Long requests keep the delivery even and use up fewer of the requests that
     # Google allows per day. This is about 3 of the 11 minutes a reply can hold.
     max_chars = 3000
@@ -131,6 +131,16 @@ class Gemini:
     sample_rate = 24000
     model = "gemini-3.8-flash-tts"
     STYLE = "Audiobook narration with clear articulation and a steady, unhurried pace"
+    STORYTELLER = (
+        "An older American storyteller reading an audiobook: deep, weathered voice, "
+        "unhurried and quietly dramatic, with clear articulation"
+    )
+    # Voices with their own name or style here: name to use, Google's name, style.
+    # Any other voice is sent to Google as it is, with STYLE.
+    CAST = {
+        "storyteller-12": ("en-us-storyteller-12", STORYTELLER),
+        "storyteller-9": ("en-us-storyteller-9", STORYTELLER),
+    }
     URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
     WAITS = (5, 20, 60)  # seconds before each new try when the service is busy
     READINGS = 3  # times to ask for a passage before accepting a flawed reading
@@ -155,7 +165,8 @@ class Gemini:
 
     def _read(self, text: str, voice: str) -> list[float]:
         # Instructions go in "style". Gemini reads them aloud if they are in the text.
-        style = {"type": "speech_metadata", "style": self.STYLE}
+        voice, direction = self.CAST.get(voice.lower(), (voice, self.STYLE))
+        style = {"type": "speech_metadata", "style": direction}
         reply = self._post({
             "model": self.model,
             "input": [{"type": "user_input", "content": [

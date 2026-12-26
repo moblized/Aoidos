@@ -225,6 +225,20 @@ def test_gemini_keeps_instructions_out_of_the_text(google):
     assert requests[0].get_header("X-goog-api-key") == "key"
 
 
+@pytest.mark.parametrize("voice, sent, style", [
+    ("storyteller-12", "en-us-storyteller-12", voices.Gemini.STORYTELLER),
+    ("Storyteller-9", "en-us-storyteller-9", voices.Gemini.STORYTELLER),
+    ("Charon", "Charon", voices.Gemini.STYLE),
+])
+def test_gemini_voices_have_their_own_style(google, voice, sent, style):
+    answers, requests = google
+    answers.append(gemini_reply())
+    voices.Gemini().speak("Hello.", voice)
+    body = json.loads(requests[0].data)
+    assert body["generation_config"]["speech_config"] == [{"voice": sent}]
+    assert body["input"][0]["content"][0]["annotations"][0]["style"] == style
+
+
 def test_gemini_tries_again_when_busy(google):
     answers, requests = google
     answers += [(429, "slow down"), (503, "busy"), gemini_reply()]
@@ -296,5 +310,5 @@ def test_no_key_uses_the_fallback_unless_it_is_off(book, monkeypatch, capsys):
     monkeypatch.setitem(speak.ENGINES, "phonon", FakeEngine)
     assert main([str(book), "--chapter", "1", "--fallback", "none"]) == 1
     assert "GEMINI_API_KEY is not set" in capsys.readouterr().err
-    assert main([str(book), "--chapter", "1"]) == 0
-    assert "by phonon" in capsys.readouterr().out
+    assert main([str(book), "--chapter", "1", "--fallback-voice", "Hugh"]) == 0
+    assert "by phonon, Hugh" in capsys.readouterr().out
