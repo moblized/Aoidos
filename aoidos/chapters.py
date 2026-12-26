@@ -21,7 +21,7 @@ PART = re.compile(
 BOILERPLATE = re.compile(
     r"(table of )?contents( page)?|cover( (page|image))?|(half[- ]?)?title([- ]page)?"
     r"|copyright( (page|notice|information))?|(list of )?(illustrations|figures|tables|maps)"
-    r"|index|(foot|end)?notes|landmarks|colophon|transcriber.?s notes?"
+    r"|(pronouncing |general )?index|glossary|(foot|end)?notes|landmarks|colophon|transcriber.?s notes?"
     r"|(the )?(full )?project gutenberg.*|also by.*|(other )?books by.*|newsletter.*",
     re.I,
 )
@@ -34,7 +34,11 @@ GUTENBERG_END = re.compile(
 LEGAL = re.compile(r"all rights reserved|\bISBN\b", re.I)
 SYMBOL_NOTE = re.compile(r"[*†‡]+\s?[^\W\d_]")
 SYMBOL_MARK = re.compile(r"(?<=\S)[*†‡]+(?!\w)|(?<!\S)[*†‡]+(?!\S)")
+INTRODUCTION = re.compile(r"(preface|foreword|introduction|prologue)\b", re.I)
+BRACKET_NOTE = re.compile(r"\s*\[Footnote[^\]]*\]", re.I)
 FRONT_WORDS = 100  # a shorter passage on a title page is not worth a chapter
+TITLE_PAGE_WORDS = 20  # a shorter section before the first chapter is a title page
+LONG_WORDS = 30_000  # about three hours of audio, so probably several chapters
 
 
 @dataclass
@@ -74,7 +78,8 @@ class Book:
 class _Section:
     title: str
     start: int
-    container: bool = False  # a part of the book that holds chapters
+    container: bool = False  # it holds chapters, and is not one itself
+    is_part: bool = False  # a container whose heading is read aloud
     part: str = ""
     listed: bool = True
 
@@ -83,7 +88,54 @@ def _norm(text: str) -> str:
     return "".join(c for c in text.casefold() if c.isalnum())
 
 
-def _toc_sections(toc: list[TocEntry], locate) -> list[_Section]:
+def _chapter_number(title: str) -> int | None:
+    """The number of a "Chapter 7" or "Chapter VII" title."""
+    match = re.match(r"chapter\s*(?:(\d+)|([ivxlc]+))\b", title, re.I)
+    if not match:
+        return None
+    if match[1]:
+        return int(match[1])
+    values = [dict(i=1, v=5, x=10, l=50, c=100)[letter] for letter in match[2].lower()]
+    pairs = zip(values, values[1:] + [0])
+    return sum(-value if value < following else value for value, following in pairs)
+
+
+def _straighten(toc: list[TocEntry]) -> list[TocEntry]:
+    """Repair a table of contents that nests chapters inside other chapters.
+
+    Some books mix up their heading sizes, so that Chapter 8 is listed inside
+    Chapter 7 and the sections of Chapter 2 are listed beside it. The chapter
+    numbers are more reliable than the nesting there.
+    """
+    numbers = [_chapter_number(entry.title) for entry in toc]
+    outer: int | None = None
+    jumbled = False
+    for entry, number in zip(toc, numbers):
+        if outer is not None and entry.depth <= outer:
+            outer = None
+        if number is not None:
+            jumbled = jumbled or outer is not None
+            outer = entry.depth if outer is None else outer
+    if not jumbled:
+        return toc
+
+    repaired = []
+    for index, (entry, number) in enumerate(zip(toc, numbers)):
+        previous = next((n for n in reversed(numbers[:index]) if n is not None), None)
+        following = next((n for n in numbers[index:] if n is not None), None)
+        if number is not None:
+            depth = 1
+        elif previous is None or PART.match(entry.title) or _is_boilerplate(entry.title):
+            depth = min(entry.depth, 1)
+        elif following == previous + 1 or following is None and entry.depth > 0:
+            depth = 2  # a section of the chapter before it
+        else:
+            depth = 1
+        repaired.append(replace(entry, depth=depth))
+    return repaired
+
+
+def _toc_sections(toc: list[TocEntry], book_title: str, locate) -> list[_Section]:
     """The entries that are chapters, and the parts that hold them.
 
     Tables of contents nest in two ways: parts that hold chapters, which are
@@ -114,13 +166,24 @@ def _toc_sections(toc: list[TocEntry], locate) -> list[_Section]:
             )
             if beside:
                 part = outer
+            # A preface can be listed inside the title page.
+            front = not any(s.is_part or CHAPTER.match(s.title) for s in sections)
+            title_page = (
+                front
+                and not is_chapter
+                and not opens
+                and any(INTRODUCTION.match(e.title) for e in inside)
+            )
+            named = bool(entry.title) and not _is_boilerplate(entry.title)
+            is_part = beside or opens and named and not _names_book(entry.title, book_title)
+            opens = opens or title_page
             position = locate(entry)
             if position is not None:
-                sections.append(_Section(entry.title, position, opens or beside, part))
+                sections.append(_Section(entry.title, position, opens or beside, is_part, part))
             if beside:
                 part = entry.title
             if opens:
-                visit(inside, entry.title if PART.match(entry.title) else part)
+                visit(inside, entry.title if is_part else part)
             index = end
 
     # A single outer entry is the book itself.
@@ -130,7 +193,7 @@ def _toc_sections(toc: list[TocEntry], locate) -> list[_Section]:
         if position is not None:
             sections.append(_Section(toc[0].title, position, True))
         toc = toc[1:]
-    visit(toc, "")
+    visit(_straighten(toc), "")
     return sorted(sections, key=lambda section: section.start)
 
 
@@ -146,6 +209,49 @@ def _heading_sections(blocks: list[Block], starts: list[int]) -> list[_Section]:
     headings = [i for i, b in enumerate(blocks) if b.heading]
     numbered = [i for i in headings if CHAPTER.match(blocks[i].text)]
     return [_Section(blocks[i].text, i) for i in numbered or headings]
+
+
+def _split_long(sections: list[_Section], blocks: list[Block], end: int) -> list[_Section]:
+    """Divide sections too long to be one chapter at the headings inside them."""
+    result: list[_Section] = []
+    stops = [section.start for section in sections[1:]] + [end]
+    for section, stop in zip(sections, stops):
+        result.append(section)
+        if section.container or _is_boilerplate(section.title):
+            continue
+        body = range(section.start, min(stop, end))
+        if sum(len(blocks[i].text.split()) for i in body) < LONG_WORDS:
+            continue
+        # A heading right after another one belongs to the same title.
+        inner = [i for i in body[1:] if blocks[i].heading and not blocks[i - 1].heading]
+        levels = [blocks[i].level for i in inner]
+        level = next((n for n in range(1, 7) if levels.count(n) > 1), None)
+        result.extend(
+            _Section(blocks[i].text, i, part=section.part)
+            for i in inner
+            if blocks[i].level == level
+        )
+    return result
+
+
+def _drop_bracket_notes(blocks: list[Block]) -> list[Block]:
+    """Remove "[Footnote: ...]", which can run over several paragraphs."""
+    kept: list[Block] = []
+    index = 0
+    while index < len(blocks):
+        block = blocks[index]
+        text = BRACKET_NOTE.sub("", block.text)
+        start = re.search(r"\s*\[Footnote", text, re.I)
+        if start:
+            for end in range(index + 1, min(index + 8, len(blocks))):
+                before, bracket, after = blocks[end].text.partition("]")
+                if bracket and "[" not in before:
+                    text = text[: start.start()] + after
+                    index = end
+                    break
+        kept.append(replace(block, text=text.strip()))
+        index += 1
+    return kept
 
 
 def _drop_link_lists(blocks: list[Block]) -> list[Block]:
@@ -264,26 +370,27 @@ def split_book(epub: Epub) -> Book:
             return None
         return anchors.get((entry.path.lower(), entry.fragment), page)
 
-    sections = _toc_sections(epub.toc, locate) or _heading_sections(blocks, starts)
+    sections = _toc_sections(epub.toc, epub.title, locate) or _heading_sections(blocks, starts)
     if not sections:
         sections = [_Section(epub.title or "Untitled", 0)]
+    sections = _split_long(sections, blocks, end)
     if sections[0].start > begin:
         sections.insert(0, _Section("", begin, listed=False))
 
     book = Book(epub.title, epub.author, epub.language, [])
+    beside_part = ""  # a part whose heading shares a section with its first chapter
     opening: list[Block] = []  # a part's heading and epigraph, read with its first chapter
     for index, section in enumerate(sections):
         stop = sections[index + 1].start if index + 1 < len(sections) else len(blocks)
         body = _drop_link_lists(blocks[max(section.start, begin) : min(stop, end)])
-        body = _drop_symbol_notes(body)
+        body = _drop_symbol_notes(_drop_bracket_notes(body))
         words = len(_render(body).split())
         if not words:
             continue
-        is_part = section.container and bool(PART.match(section.title))
         names_book = not book.chapters and _names_book(section.title, epub.title)
         if section.listed and _is_boilerplate(section.title):
             book.skipped.append(Skipped(section.title, words, "not narrated"))
-        elif is_part:
+        elif section.is_part:
             opening.extend(body)
         elif section.container or not section.listed or names_book and len(sections) > 1:
             left_out = 0
@@ -296,13 +403,28 @@ def split_book(epub: Epub) -> Book:
             if left_out:
                 title = section.title or "(before the first chapter)"
                 book.skipped.append(Skipped(title, left_out, "title page or front matter"))
+        elif (
+            not book.chapters
+            and words < TITLE_PAGE_WORDS
+            and not CHAPTER.match(section.title)
+            and len(_render(blocks[stop:end]).split()) >= FRONT_WORDS
+        ):
+            book.skipped.append(Skipped(section.title, words, "title page or front matter"))
         else:
-            title, body = _split_title(section.title, body)
+            label = re.sub(r"\[\d+\]", "", section.title)  # note marks
+            title, body = _split_title(label, body)
+            numbered = _chapter_number(title) is not None
+            if not numbered:
+                beside_part = ""
+                if body and body[0].heading and _chapter_number(body[0].text) is not None:
+                    beside_part = title
+                    opening.append(Block(title, 1))
+                    title, body = body[0].text, body[1:]
             title = title or f"Chapter {len(book.chapters) + 1}"
             title = re.sub(r"(?i)\b(chapter)(?=[ivxlc\d]+\b)", r"\1 ", title)
             text = _render(body)
             if text:
-                book.chapters.append(Chapter(title, text, section.part, _render(opening)))
+                book.chapters.append(Chapter(title, text, section.part or beside_part, _render(opening)))
                 opening = []
     return book
 
