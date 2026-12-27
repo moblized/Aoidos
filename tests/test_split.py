@@ -134,7 +134,7 @@ def test_without_a_table_of_contents_headings_are_used(tmp_path):
 def test_fuller_heading_on_the_page_becomes_the_title(tmp_path):
     pages = {"a.xhtml": "<h2>CHAPTER I.</h2><h3>The Storm</h3><p>Rain.</p>"}
     book = read_book(make_epub(tmp_path / "x.epub", pages, [("The Storm", "a.xhtml", [])]))
-    assert summary(book) == [("CHAPTER I. The Storm", "Rain.")]
+    assert summary(book) == [("Chapter I: The Storm", "Rain.")]
 
 
 def test_parts_listed_beside_their_chapters(tmp_path):
@@ -222,7 +222,7 @@ def test_a_preface_missing_from_the_contents_is_kept(tmp_path):
     }
     toc = [("Alice", "t.xhtml", []), ("Chapter 1", "a.xhtml", [])]
     book = read_book(make_epub(tmp_path / "x.epub", pages, toc))
-    assert [c.title for c in book.chapters] == ["PREFACE.", "Chapter 1"]
+    assert [c.title for c in book.chapters] == ["Preface.", "Chapter 1"]
     assert [s.words for s in book.skipped] == [4]
 
 
