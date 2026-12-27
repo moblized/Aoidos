@@ -33,6 +33,7 @@ from .errors import Unavailable, VoiceError, VoiceRefused
 from .listen import Listener
 from .years import say_years
 
+OUT_OF_MEMORY = re.compile(r"out of memory|\boom\b", re.I)
 READINGS = 3  # times to ask for a passage before accepting a flawed reading
 
 
@@ -339,8 +340,10 @@ class Remote:
         except urllib.error.HTTPError as error:
             details = error.read().decode("utf-8", "replace").strip()[:300]
             problem = f"error {error.code}: {details or error.reason}"
-            # A server that is starting or busy says so with one of these.
-            failure = Unavailable if error.code in (429, 502, 503, 504) else VoiceRefused
+            # A server that is starting or busy says so with one of these. Its graphics card
+            # can also be full for a while, because another program is using it.
+            busy = error.code in (429, 502, 503, 504) or OUT_OF_MEMORY.search(details)
+            failure = Unavailable if busy else VoiceRefused
             raise failure(f"The voice server refused, {problem}") from error
         except (OSError, http.client.HTTPException) as error:
             raise Unavailable(f"The voice server can't be reached: {error}") from error

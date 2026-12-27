@@ -38,7 +38,8 @@ Under **Settings > Voice server**, enter the address of a server that offers
 OpenAI's speech API: `POST /v1/audio/speech` with a 16-bit mono WAV reply. If it
 also lists its voices at `GET /v1/audio/voices`, they appear as narrators. **Hear
 it** plays a sample, which also shows whether the connection works. If that computer
-is switched off, the book waits and carries on when it is back.
+is switched off, or its graphics card is full, the book waits and tries again every
+minute.
 
 ### Run it elsewhere
 
