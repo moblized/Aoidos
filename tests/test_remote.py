@@ -111,6 +111,13 @@ def test_only_a_busy_server_is_worth_waiting_for(server, status, waits):
     assert isinstance(error.value, Unavailable) is waits
 
 
+def test_a_full_graphics_card_is_worth_waiting_for(server):
+    server.status = 500
+    server.audio = b'{"error": {"message": "cudaMalloc failed: out of memory"}}'
+    with pytest.raises(Unavailable, match="out of memory"):
+        Remote(server.url).speak("Hello.", "historian")
+
+
 def test_a_server_that_is_off_is_worth_waiting_for():
     with pytest.raises(Unavailable, match="can't be reached"):
         Remote("http://127.0.0.1:9").speak("Hello.", "historian")

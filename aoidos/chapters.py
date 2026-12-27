@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .epub import Epub, TocEntry, read_epub
 from .markup import Block, clean, extract_blocks
+from .titles import tidy_title
 
 NUMBER = r"(\d+|[ivxlc]+)"
 CHAPTER = re.compile(
@@ -486,6 +487,8 @@ def split_book(epub: Epub) -> Book:
             if text:
                 book.chapters.append(Chapter(title, text, section.part or beside_part, _render(opening)))
                 opening = []
+    for chapter in book.chapters:
+        chapter.title = tidy_title(chapter.title)
     return book
 
 
